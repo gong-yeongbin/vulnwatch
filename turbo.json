@@ -1,0 +1,49 @@
+{
+	"$schema": "https://turborepo.com/schema.json",
+	"globalEnv": [
+		"DATABASE_URL",
+		"REDIS_URL",
+		"NODE_ENV",
+		"PORT",
+		"LOG_LEVEL",
+		"VULNWATCH_URL",
+		"VULNWATCH_PUBLIC_URL",
+		"VULNWATCH_KEY_ENCRYPTION_KEY",
+		"GOOGLE_CLIENT_ID",
+		"GOOGLE_CLIENT_SECRET"
+	],
+	"tasks": {
+		"build": {
+			"dependsOn": [
+				"^build"
+			],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"src/**",
+				"tsconfig*.json"
+			],
+			"outputs": [
+				"dist/**"
+			]
+		},
+		"lint": {
+			"dependsOn": [
+				"^lint"
+			]
+		},
+		"check-types": {
+			"dependsOn": [
+				"^check-types"
+			]
+		},
+		"test": {
+			"dependsOn": [
+				"^build"
+			]
+		},
+		"dev": {
+			"cache": false,
+			"persistent": true
+		}
+	}
+}

@@ -1,0 +1,118 @@
+// 생성 클라이언트를 앱 안(src/generated/prisma)에 둔다. 같은 pnpm 저장소의 다른 앱이 기본 출력(node_modules)을 쓰더라도 덮어쓰지 않게 하기 위해서다.
+// 생성 파일은 .gitignore·coverage exclude·eslint ignore에 들어 있다.
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// OSV 레코드 하나(GHSA-·MAL- 등). id는 OSV id 그대로다.
+model vulnerabilities {
+  id              String            @id
+  summary         String?
+  details         String?
+  // GHSA의 database_specific.severity(LOW·MODERATE·HIGH·CRITICAL). 없으면 null
+  severity        String?
+  // MAL- 레코드. 검사에서 항상 맨 위에 둔다
+  malicious       Boolean           @default(false)
+  published       DateTime?
+  modified        DateTime
+  // OSV가 철회한 레코드. 행은 남기고 검사에서 뺀다
+  withdrawn       DateTime?
+  affected_ranges affected_ranges[]
+  aliases         aliases[]
+}
+
+// npm 패키지별 영향 범위. OSV SEMVER 이벤트를 (introduced, fixed | last_affected) 한 쌍씩 한 행으로 편다.
+// 범위 없이 버전 목록만 있는 항목은 introduced가 null이고 versions에 담는다.
+model affected_ranges {
+  id               Int             @id @default(autoincrement())
+  vulnerability_id String
+  package          String
+  introduced       String?
+  fixed            String?
+  last_affected    String?
+  versions         String[]        @default([])
+  vulnerability    vulnerabilities @relation(fields: [vulnerability_id], references: [id], onDelete: Cascade)
+
+  @@index([package])
+  @@index([vulnerability_id])
+}
+
+// CVE·GHSA 별칭. CVE로 EPSS를 찾고, CVE·GHSA 어느 쪽으로도 상세를 찾는다.
+model aliases {
+  vulnerability_id String
+  alias            String
+  vulnerability    vulnerabilities @relation(fields: [vulnerability_id], references: [id], onDelete: Cascade)
+
+  @@id([vulnerability_id, alias])
+  @@index([alias])
+}
+
+// EPSS 하루치 점수. 매일 전체를 교체한다.
+model epss {
+  cve        String   @id
+  score      Float
+  percentile Float
+  score_date DateTime @db.Date
+}
+
+// 수집 진행 상태. name이 'osv_modified'면 value는 OSV 변경분을 어디까지 반영했는지(수정 목록의 시각)다.
+model collect_state {
+  name  String   @id
+  value DateTime
+}
+
+// Google 계정으로 로그인한 사용자. google_sub(ID 토큰의 sub)로 찾는다
+model users {
+  id             Int              @id @default(autoincrement())
+  google_sub     String           @unique
+  email          String
+  name           String?
+  created_at     DateTime         @default(now())
+  updated_at     DateTime         @updatedAt
+  refresh_tokens refresh_tokens[]
+}
+
+// OAuth 클라이언트. DCR로 등록한 MCP 클라이언트(authorization_code)와 마이그레이션이 넣는 CLI(vulnwatch-cli, device_code).
+// 모두 공개 클라이언트(비밀 없음, PKCE·device flow로 보호)다
+model oauth_clients {
+  id             String           @id
+  client_name    String
+  redirect_uris  String[]         @default([])
+  grant_types    String[]
+  created_at     DateTime         @default(now())
+  refresh_tokens refresh_tokens[]
+}
+
+// 리프레시 토큰. 원문은 저장하지 않고 SHA-256 해시만 둔다.
+// family_id는 한 번의 로그인에서 이어진 교체 계열이다. 이미 쓴(used_at) 토큰이 다시 오면 계열 전체에 revoked_at을 찍는다
+model refresh_tokens {
+  id         BigInt        @id @default(autoincrement())
+  token_hash String        @unique
+  family_id  String
+  user_id    Int
+  client_id  String
+  expires_at DateTime
+  used_at    DateTime?
+  revoked_at DateTime?
+  created_at DateTime      @default(now())
+  user       users         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  client     oauth_clients @relation(fields: [client_id], references: [id], onDelete: Cascade)
+
+  @@index([family_id])
+}
+
+// 액세스 토큰 ES256 서명 키. 개인 키는 VULNWATCH_KEY_ENCRYPTION_KEY로 암호화한 JWK다.
+// retired_at이 없는 키 하나로 서명하고, 교체된 키는 retired_at 뒤 잠시 JWKS에 남아 이전 토큰을 검증한다
+model signing_keys {
+  kid             String    @id
+  public_jwk      Json
+  private_jwk_enc String
+  created_at      DateTime  @default(now())
+  retired_at      DateTime?
+}
