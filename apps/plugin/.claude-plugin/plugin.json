@@ -1,5 +1,5 @@
 {
 	"name": "vulnwatch",
 	"version": "0.0.1",
-	"description": "JS 의존성 보안 검사: 세션 시작·npm 설치·package.json 수정 때 vulnwatch 서버로 이름·버전만 보내 악성 설치를 막고 취약·의심 결과를 알린다"
+	"description": "JS 의존성 보안 검사: 세션 시작·npm 설치·package.json 수정 때 vulnwatch 서버로 이름·버전만 보내 악성 설치를 막고 취약·의심 결과를 알린다. MCP 도구(check_packages·get_vulnerability·suggest_fix)로 검사·취약점 조회·수정 버전 제안"
 }

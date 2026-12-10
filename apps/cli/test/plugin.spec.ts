@@ -50,3 +50,21 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		expect(pkg.scripts.build).toContain("cpSync('../cli/dist/vulnwatch.js', 'bin/vulnwatch.js')");
 	});
 });
+
+describe('플러그인 .mcp.json (T113)', () => {
+	type McpJson = { mcpServers: Record<string, { type: string; url: string }> };
+
+	it('vulnwatch 원격 MCP 서버 하나를 http로 연결한다. URL은 VULNWATCH_URL을 따른다', () => {
+		const { mcpServers } = readJson<McpJson>('apps', 'plugin', '.mcp.json');
+		expect(Object.keys(mcpServers)).toEqual(['vulnwatch']);
+		expect(mcpServers.vulnwatch).toEqual({ type: 'http', url: '${VULNWATCH_URL:-https://vulnwatch.example.invalid}/mcp' });
+		expect(readFileSync(join(ROOT, 'apps', 'plugin', '.mcp.json'), 'utf8')).not.toMatch(/munjigi|deps/);
+	});
+
+	it('plugin.json description에 MCP 도구가 있고 name은 vulnwatch', () => {
+		const plugin = readJson<{ name: string; description: string }>('apps', 'plugin', '.claude-plugin', 'plugin.json');
+		expect(plugin.name).toBe('vulnwatch');
+		expect(plugin.description).toContain('MCP 도구(check_packages·get_vulnerability·suggest_fix)');
+		expect(readFileSync(join(ROOT, 'apps', 'plugin', '.claude-plugin', 'plugin.json'), 'utf8')).not.toMatch(/munjigi|deps/);
+	});
+});

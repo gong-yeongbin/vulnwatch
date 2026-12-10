@@ -1,0 +1,38 @@
+### MCP initialize (액세스 토큰 필요, Streamable HTTP stateless: 세션 ID 없음, JSON 한 번으로 응답)
+# 토큰은 oauth.http의 흐름으로 받는다. 없거나 틀리면 401 + WWW-Authenticate. Accept에 두 형식이 모두 있어야 한다
+POST {{baseUrl}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+Authorization: Bearer {{accessToken}}
+
+{
+	"jsonrpc": "2.0",
+	"id": 1,
+	"method": "initialize",
+	"params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "http-client", "version": "0.0.0" } }
+}
+
+### MCP 도구 목록
+POST {{baseUrl}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+Authorization: Bearer {{accessToken}}
+
+{ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }
+
+### MCP 도구 호출: check_packages
+POST {{baseUrl}}/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+Authorization: Bearer {{accessToken}}
+
+{
+	"jsonrpc": "2.0",
+	"id": 3,
+	"method": "tools/call",
+	"params": { "name": "check_packages", "arguments": { "packages": [{ "name": "lodash", "version": "4.17.20" }] } }
+}
+
+### MCP GET은 405 (stateless라 SSE 스트림이 없다. DELETE도 405, 토큰이 없으면 둘 다 401)
+GET {{baseUrl}}/mcp
+Authorization: Bearer {{accessToken}}

@@ -12,6 +12,7 @@ import { CheckModule } from './modules/check/check.module';
 import { CollectModule } from './modules/collect/collect.module';
 import { GoogleModule } from './modules/google/google.module';
 import { HealthModule } from './modules/health/health.module';
+import { McpModule } from './modules/mcp/mcp.module';
 
 @Module({
 	imports: [
@@ -27,6 +28,7 @@ import { HealthModule } from './modules/health/health.module';
 		CollectModule,
 		CheckModule,
 		GoogleModule,
+		McpModule,
 	],
 })
 export class AppModule {}

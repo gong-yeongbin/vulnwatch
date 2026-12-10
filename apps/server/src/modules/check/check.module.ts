@@ -10,5 +10,6 @@ import { ADVISORY_READER } from './ports/advisory.reader';
 	imports: [RegistryModule],
 	controllers: [CheckController],
 	providers: [{ provide: ADVISORY_READER, useClass: PrismaAdvisoryReader }, CheckService, RateLimitGuard],
+	exports: [CheckService, ADVISORY_READER],
 })
 export class CheckModule {}

@@ -11,6 +11,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)과 `vulnwa
 - `@prisma/client`·생성 클라이언트 런타임 import, `ioredis`, `@/infra/**`는 `adapters/`와 `infra/`에서만. 타입은 `import type`.
 - `domain/`은 순수 함수만. `@nestjs/*`도 import하지 않는다. 시각은 `now: Date` 인자.
 - 도메인 클래스·매퍼를 만들지 않는다. Prisma 생성 타입을 그대로 쓴다.
+- 예외: MCP 모듈(`modules/mcp`)은 다른 모듈의 서비스를 재사용하는 어댑터 층이라 `CheckService`를 직접 주입받는다. 검사 API와 판정이 같아야 하므로 판정 로직을 MCP 쪽에 중복해 두지 않는다.
 
 `eslint.config.mjs`가 이 경계를 경고로 잡는다. 경고가 나면 코드를 옮기지, 규칙을 완화하지 않는다. 경고 0이 완료 기준이다.
 
@@ -60,6 +61,21 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)과 `vulnwa
   (로컬 개발 서버는 0번). 셸이나 CI job env에 다른 값이 있어도 테스트가 그쪽으로 가지 않게 하기 위해서다.
 - **Prisma 생성 클라이언트는 `src/generated/prisma`.** 생성 파일은 git·coverage·eslint에서 제외돼 있다. import는 `@/generated/prisma/client`.
 - 로컬 포트는 3002(`.env.example`).
+
+### MCP (`/mcp`, `modules/mcp`)
+
+- 원격 MCP 서버. 공식 SDK의 Streamable HTTP stateless 모드(세션 ID 없음, 요청마다 서버·transport 생성). POST만 받고 GET·DELETE는 인증 뒤 405 `method_not_allowed`.
+  `@Authenticated()`, 호출 제한 `mcp`(사용자당 60초 120회, `check`와 카운터 분리).
+- 도구 입력 스키마는 느슨하게 두고 상한·형식은 핸들러 안에서 검사한다. 위반은 JSON-RPC 오류가 아니라 도구 오류(`isError: true`, 한국어 한 줄).
+- 모든 도구의 `content`는 text 한 항목(안내 문구 또는 `structuredContent`의 JSON 문자열)이고 `structuredContent`는 고정 필드다.
+  - `check_packages`: `{ results, message }`. `results`는 검사 API와 같은 `Finding` 목록·순서, 비면 `message: "문제 없음"`, 아니면 null.
+  - `get_vulnerability`: 찾으면 `{ found: true, id, aliases, malicious, severity, epss, affected, description }`, 없거나 철회면 `{ found: false, message: "찾을 수 없음" }`(도구 오류 아님).
+  - `suggest_fix`: `{ status, package, current, suggested, major_change, vulnerabilities, message }`. status·message는 `remove` "제거 권장", `already_safe` "이미 안전함",
+    `no_safe_version` "안전한 버전 없음", `upgrade` `"<suggested>로 올리세요"`(메이저가 바뀌면 끝에 `" (메이저 변경)"`).
+- **MCP 설명은 반드시 외부 데이터로 감싼다.** OSV summary·details는 `domain/external-text.ts`로 제어·방향 제어 문자를 지우고 `<`·`>`를 이스케이프해 2000 코드 포인트로 자른 뒤
+  안내 한 줄 + `<external-data source="OSV">…</external-data>`로만 낸다. `check_packages`·`suggest_fix`에는 설명을 넣지 않는다.
+- `suggest_fix`는 악성을 registry보다 먼저 본다. advisory에 악성이 하나라도 있으면 registry를 조회하지 않고 `remove`. 그다음 registry 장애·없는 패키지는 도구 오류.
+- 도구 호출 로그는 한 줄에 사용자 ID·도구 이름·입력 개수·걸린 시간(ms)·결과 건수만 남긴다. 패키지 이름·버전·취약점 ID 원문과 토큰은 남기지 않는다.
 
 ## 인증 (OAuth 2.1 인가 서버 겸 리소스 서버)
 

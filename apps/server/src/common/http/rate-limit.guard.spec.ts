@@ -8,6 +8,8 @@ import type { Actor } from './request';
 class Routes {
 	@RateLimit('check')
 	check() {}
+	@RateLimit('mcp')
+	mcp() {}
 	@RateLimit('register')
 	register() {}
 	open() {}
@@ -52,6 +54,22 @@ describe('RateLimitGuard', () => {
 		expect(valkey.expire).toHaveBeenCalledTimes(2);
 	});
 
+	it('mcp 정책은 사용자별 60초 120회이고 check와 다른 카운터다 (T169)', async () => {
+		expect(RATE_LIMITS.mcp).toEqual({ limit: 120, windowSec: 60, by: 'user' });
+		const guard = new RateLimitGuard(fakeValkey() as unknown as ValkeyService, new Reflector());
+		const alice = { ip: '1.1.1.1', actor: { user_id: 1 } };
+		for (let i = 0; i < RATE_LIMITS.mcp.limit; i++) expect(await statusOf(guard.canActivate(contextFor('mcp', alice)))).toBe(200);
+		const error = await guard.canActivate(contextFor('mcp', alice)).catch((e: unknown) => e);
+		expect((error as HttpException).getStatus()).toBe(429);
+		expect((error as HttpException).getResponse()).toEqual({ code: 'rate_limited', message: '요청이 너무 많습니다.' });
+		expect(await statusOf(guard.canActivate(contextFor('check', alice)))).toBe(200);
+		expect(await statusOf(guard.canActivate(contextFor('mcp', { ip: '1.1.1.1', actor: { user_id: 2 } })))).toBe(200);
+
+		const at = new Date('2026-12-10T00:00:30Z');
+		expect(rateLimitKey('mcp', 'u1', at)).toBe(`vulnwatch:rl:mcp:u1:${Math.floor(at.getTime() / 60_000)}`);
+		expect(rateLimitKey('mcp', 'u1', at)).not.toBe(rateLimitKey('check', 'u1', at));
+	});
+
 	it('IP 기준 정책(register)은 IP별로 센다', async () => {
 		const guard = new RateLimitGuard(fakeValkey() as unknown as ValkeyService, new Reflector());
 		for (let i = 0; i < RATE_LIMITS.register.limit; i++) expect(await statusOf(guard.canActivate(contextFor('register', { ip: '1.1.1.1' })))).toBe(200);
@@ -61,7 +79,7 @@ describe('RateLimitGuard', () => {
 
 	it('키는 vulnwatch:rl:<정책>:<주체>:<창 번호>이고 창 길이는 정책마다 다르다', () => {
 		const at = new Date('2026-12-10T00:00:30Z');
-		const policies: RateLimitPolicy[] = ['check', 'register', 'device_code'];
+		const policies: RateLimitPolicy[] = ['check', 'mcp', 'register', 'device_code'];
 		for (const policy of policies) {
 			expect(rateLimitKey(policy, 's', at)).toBe(`vulnwatch:rl:${policy}:s:${Math.floor(at.getTime() / (RATE_LIMITS[policy].windowSec * 1000))}`);
 		}
