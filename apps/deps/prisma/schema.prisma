@@ -1,0 +1,12 @@
+// 생성 클라이언트를 앱 안(src/generated/prisma)에 둔다. 백엔드는 prisma-client-js 기본 출력(node_modules)을 쓰므로,
+// 같은 버전의 @prisma/client로 기본 출력에 생성하면 pnpm 저장소의 같은 디렉터리를 덮어 백엔드가 깨진다.
+// 생성 파일은 .gitignore·coverage exclude·eslint ignore에 들어 있다.
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}

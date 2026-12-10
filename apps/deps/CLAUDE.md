@@ -1,0 +1,42 @@
+# apps/deps
+
+JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)이 부르는 원격 서버다. NestJS 11 + Fastify + Prisma/PostgreSQL + Valkey(ioredis).
+계획은 루트의 `munjigi-mcp-plan.pdf`, 단계별 작업은 `docs/tasks/deps-mvp*.md`(로컬 전용).
+
+## 백엔드와 같은 규칙
+
+`apps/backend/CLAUDE.md`의 아래 절을 그대로 따른다. 다른 점만 이 문서에 적는다.
+
+- 아키텍처(헥사고날 경계, `eslint.config.mjs`가 경고로 잡는다. 경고 0이 완료 기준이다).
+- 하지 않는 것(`console.log` 금지, nestjs-pino `Logger`, 비밀 값·인증 헤더를 로그에 남기지 않음, `@/*` 외 별칭 금지).
+- 엔드포인트의 요청·응답·오류 형식(`{ code, message }`, `validation_failed` + `details`, 커스텀 예외 클래스 없음).
+- 인증: 전역 가드 deny-by-default. 모든 라우트에 `@Public()` 또는 `@Authenticated()`(`src/modules/auth/decorators.ts`).
+  둘 다 없으면 403 `forbidden`. 토큰 검증은 단계 4에서 붙고, 그 전까지 `@Authenticated` 라우트는 401이다.
+- 테스트: 유닛은 `src/**/*.spec.ts`, e2e는 `test/*.e2e-spec.ts`. 커버리지 4지표 90%(`vitest.config.mts`).
+- 함정(e2e의 Fastify `ready()`, `pnpm build` 후 `node dist/main`으로 `/health` 확인, SWC 유지).
+
+## deps에만 있는 규칙
+
+- **fail-open.** 서버·네트워크 오류, 시간 초과, 인증 실패 때 훅은 차단하지 않고 통과시킨다. 서버가 응답을 못 해도
+  사용자의 설치·편집을 막지 않는다. 판정은 서버가 정상 응답했을 때만 낸다.
+- **훅 출력 필드 제한.** 훅이 Claude에 넘기는 내용은 취약점 ID·심각도·패키지·버전·수정 버전·판정만이다.
+  OSV 설명문 같은 외부 텍스트는 넣지 않는다(프롬프트 인젝션 경로가 된다).
+- **Valkey 키는 모두 `deps:` 접두사.** 운영에서 백엔드와 같은 Valkey를 쓸 수 있어서다. 접두사 없는 키를 만들지 않고,
+  `FLUSHDB`·`FLUSHALL`을 쓰지 않는다. 지울 때는 `deps:` 접두사로 SCAN해 지운다.
+- **DB는 deps 전용.** `DATABASE_URL`은 `deps` database(`deps` role)를 가리킨다. 백엔드의 `munjigi` database를 쓰지 않는다.
+  테스트는 `test/setup.ts`가 `DATABASE_URL`을 deps database로, `REDIS_URL`을 Valkey 2번으로 항상 덮어쓴다
+  (백엔드 테스트는 1번, 로컬 개발 서버는 0번). CI의 job env가 munjigi를 가리켜도 deps 테스트가 그쪽으로 가지 않게 하기 위해서다.
+- **Prisma 생성 클라이언트는 `src/generated/prisma`.** 백엔드는 기본 출력(node_modules)을 쓰므로 같은 곳에 생성하면
+  백엔드가 깨진다. 생성 파일은 git·coverage·eslint에서 제외돼 있다. import는 `@/generated/prisma/client`.
+- 로컬 포트는 3002(`.env.example`). 백엔드는 3001(로컬 3010).
+
+## 로컬 DB
+
+- `docker/postgres-init/01-deps.sql`이 `deps` role·database를 만든다. postgres 이미지는 이 스크립트를
+  **새 볼륨에서만** 실행한다.
+- deps를 추가하기 전부터 쓰던 볼륨이면 `pnpm docker:down`(볼륨 삭제) 후 `pnpm docker:up` 한 번이 필요하다.
+  **munjigi 로컬 데이터도 지워진다.** 그 뒤 `pnpm db:deploy && pnpm db:seed`로 다시 채운다.
+  루트 `pnpm dev`는 종료할 때 `docker:down`을 부르므로 매번 새 볼륨으로 시작한다.
+- `apps/deps/.env`를 `.env.example`에서 만든다. 셸에 백엔드용 `DATABASE_URL`이 있으면 `prisma.config.ts`가 `.env`보다
+  셸 값을 쓰므로 deps 마이그레이션이 munjigi로 간다. 그럴 땐 셸 변수를 지우고 실행한다.
+- 스크립트: `pnpm --filter deps run migrate`(마이그레이션 파일만 생성), `deploy`, `generate`. 루트 `pnpm db:*`가 백엔드 다음에 deps를 돌린다.
