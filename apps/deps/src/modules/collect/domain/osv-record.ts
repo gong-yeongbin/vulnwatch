@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidNpmName } from './npm-name';
+import { isValidNpmName } from '@/common/npm/npm-name';
 
 // OSV 레코드 하나를 DB에 넣을 형태로 바꾼 것. 영향 범위는 npm 패키지 것만 남긴다.
 export type AffectedRange = { package: string; introduced: string | null; fixed: string | null; last_affected: string | null; versions: string[] };

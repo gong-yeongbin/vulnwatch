@@ -7,6 +7,7 @@ import { HttpsModule } from './infra/https/https.module';
 import { PrismaModule } from './infra/prisma/prisma.module';
 import { ValkeyModule } from './infra/valkey/valkey.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CheckModule } from './modules/check/check.module';
 import { CollectModule } from './modules/collect/collect.module';
 import { HealthModule } from './modules/health/health.module';
 
@@ -21,6 +22,7 @@ import { HealthModule } from './modules/health/health.module';
 		AuthModule,
 		HealthModule,
 		CollectModule,
+		CheckModule,
 	],
 })
 export class AppModule {}

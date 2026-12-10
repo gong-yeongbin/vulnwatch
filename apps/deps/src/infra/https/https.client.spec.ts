@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { HttpsClient } from './https.client';
 
@@ -57,5 +57,15 @@ describe('HttpsClient', () => {
 	it('리다이렉트가 5번을 넘으면 실패한다', async () => {
 		await expect(client.get('https://example.com/loop')).rejects.toThrow('리다이렉트가 너무 많다');
 		expect(requests).toHaveLength(6);
+	});
+
+	it('timeoutMs 안에 응답이 오지 않으면 실패한다', async () => {
+		server.use(
+			http.get('https://example.com/slow', async () => {
+				await delay(300);
+				return HttpResponse.text('late');
+			}),
+		);
+		await expect(client.find('https://example.com/slow', { timeoutMs: 50 })).rejects.toThrow();
 	});
 });

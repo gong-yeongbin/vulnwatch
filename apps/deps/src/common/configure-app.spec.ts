@@ -1,8 +1,8 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { IsInt } from 'class-validator';
-import { configureApp } from './configure-app';
+import { configureApp, createFastifyAdapter } from './configure-app';
 
 class ProbeDto {
 	@IsInt()
@@ -56,5 +56,31 @@ describe('configureApp', () => {
 		const response = await app.inject({ method: 'GET', url: '/nope' });
 		expect(response.statusCode).toBe(404);
 		expect(response.json()).toEqual({ code: 'not_found', message: '찾을 수 없습니다.' });
+	});
+});
+
+@Controller('ip')
+class IpController {
+	@Get()
+	ip(@Req() request: { ip: string }) {
+		return { ip: request.ip };
+	}
+}
+
+describe('createFastifyAdapter', () => {
+	let app: NestFastifyApplication;
+
+	beforeAll(async () => {
+		const moduleRef = await Test.createTestingModule({ controllers: [IpController] }).compile();
+		app = moduleRef.createNestApplication<NestFastifyApplication>(createFastifyAdapter());
+		await app.init();
+		await app.getHttpAdapter().getInstance().ready();
+	});
+
+	afterAll(() => app.close());
+
+	it('프록시 한 단(ALB)이 붙인 X-Forwarded-For의 마지막 주소를 클라이언트 IP로 쓴다', async () => {
+		const response = await app.inject({ method: 'GET', url: '/ip', headers: { 'x-forwarded-for': '9.9.9.9, 1.1.1.1' } });
+		expect(response.json()).toEqual({ ip: '1.1.1.1' });
 	});
 });

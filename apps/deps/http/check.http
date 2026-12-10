@@ -1,0 +1,15 @@
+### 패키지 검사 (인증 없음, IP별 분당 60회, 요청당 200개까지)
+# version이 없으면 registry의 latest, 범위(^4.17.0)면 맞는 최신으로 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
+POST {{baseUrl}}/api/check
+Content-Type: application/json
+
+{
+	"packages": [
+		{ "name": "lodash", "version": "4.17.20" },
+		{ "name": "lodash", "version": "4.17.21" },
+		{ "name": "munjigi-nonexistent-3f9c2a7e" }
+	]
+}
+
+### 서버 상태
+GET {{baseUrl}}/health

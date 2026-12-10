@@ -7,3 +7,4 @@ export const readFixture = (...parts: string[]) => readFileSync(fixturePath(...p
 // msw HttpResponse.arrayBuffer()에 넘길 ArrayBuffer(Buffer가 가리키는 구간만)
 export const arrayBufferOf = (buffer: Buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
 export const osvFixture = (id: string): unknown => JSON.parse(readFixture('osv', `${id}.json`).toString('utf8'));
+export const npmFixture = (name: string): unknown => JSON.parse(readFixture('npm', `${name}.json`).toString('utf8'));

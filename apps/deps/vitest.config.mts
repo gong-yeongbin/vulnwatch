@@ -8,6 +8,8 @@ export default defineConfig({
 		environment: 'node',
 		include: ['src/**/*.spec.ts'],
 		setupFiles: ['./test/setup.ts'],
+		// adapters 통합 테스트가 같은 deps database의 테이블(vulnerabilities·epss)을 비우고 쓴다. 파일끼리 섞이지 않게 차례로 돈다
+		fileParallelism: false,
 		coverage: {
 			provider: 'v8',
 			include: ['src/**/*.ts'],
