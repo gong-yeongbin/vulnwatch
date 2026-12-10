@@ -1,5 +1,5 @@
 import * as childProcess from 'node:child_process';
-import { parseInstallCommand } from './install';
+import { isNpmInstallCommand, parseInstallCommand } from './install';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), spawnSync: vi.fn(), exec: vi.fn(), execSync: vi.fn(), execFile: vi.fn(), execFileSync: vi.fn(), fork: vi.fn() }));
 
@@ -51,5 +51,15 @@ describe('parseInstallCommand', () => {
 		expect(parseInstallCommand('npm i Lodash ../x github:a/b ./local https://x.example/a.tgz ok')).toEqual([{ name: 'ok' }]);
 		expect(parseInstallCommand('')).toEqual([]);
 		expect(parseInstallCommand('toString add a; constructor add b; __proto__ add c')).toEqual([]);
+	});
+});
+
+describe('isNpmInstallCommand (T104)', () => {
+	it.each(['npm install', 'npm i lodash', 'npm add lodash', 'npm ci', 'npm update', 'npm --prefix app i', 'cd app && npm i c', 'npm -D install x'])('%s는 lock을 바꾸는 npm 명령이다', (command) => {
+		expect(isNpmInstallCommand(command)).toBe(true);
+	});
+
+	it.each(['ls', 'npm run build', 'npm test', 'pnpm add x', 'yarn add x', 'echo npm', 'npm', 'npm --prefix'])('%s는 아니다', (command) => {
+		expect(isNpmInstallCommand(command)).toBe(false);
 	});
 });

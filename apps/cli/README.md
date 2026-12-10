@@ -1,6 +1,6 @@
 # apps/cli
 
-`vulnwatch` 명령. Claude Code 훅이 부르는 의존성 보안 검사 클라이언트다(`login`, `scan`, `status`).
+`vulnwatch` 명령. Claude Code 훅이 부르는 의존성 보안 검사 클라이언트다(`login`, `scan`, `status`, `hook`).
 esbuild로 `dist/vulnwatch.js` 한 파일에 번들하고 서버 의존성(NestJS·DB 드라이버)은 넣지 않는다.
 npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`).
 
@@ -12,6 +12,15 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   거부·만료면 안내를 내고 종료 코드 1.
 - `vulnwatch status`: 서버 주소, 계정, 액세스 토큰 만료 시각, 저장 위치를 낸다(토큰 원문은 내지 않는다). 로그인하지 않았으면 종료 코드 1.
 - `scan`은 토큰이 만료 60초 전이면 미리 재발급하고, 401이면 재발급 뒤 한 번만 다시 보낸다. 그래도 안 되면 `login` 안내를 내고 건너뛴다(종료 코드 0).
+  재발급은 `~/.config/vulnwatch/refresh.lock` 파일 잠금 안에서 한다(키체인을 써도 같은 위치, 15초보다 오래된 잠금은 지운다). 다른 프로세스가 재발급 중이면 최대 8초 기다리고, 넘으면 건너뛴다.
+- `vulnwatch hook <session-start|pre-tool-use|post-tool-use>`: Claude Code 훅(`apps/plugin/hooks/hooks.json`)이 부른다. 훅 입력 JSON을 stdin으로 받는다.
+  종료 코드는 언제나 0이고(PreToolUse의 2는 차단이라 쓰지 않는다), 한 번에 8초 안에 끝낸다(넘으면 건너뜀). 재발급 잠금 대기도 이 8초 안에서 한다.
+  - SessionStart(`startup|resume`): `cwd`의 `package-lock.json` 전체를 검사한다. lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
+  - PreToolUse(Bash 설치 명령): 확인된 악성이면 매번 차단(`permissionDecision: deny`). 존재하지 않음·의심은 경고만, 취약은 내지 않는다(설치 뒤 PostToolUse가 알린다).
+  - PostToolUse: Edit·Write한 `package.json`(그 파일의 폴더 기준) 또는 npm `install`·`i`·`add`·`ci`·`update` 뒤 `cwd` lock에서 지난번과 달라진 항목만 검사한다. 명령 안의 `cd`는 따라가지 않는다.
+  - 결과 줄은 Claude(`hookSpecificOutput.additionalContext`)와 사용자(`systemMessage`)에게 같이 보낸다. 건너뜀·로그인 안내(`node "<CLI 경로>" login`)는 사용자에게만.
+  - 같은 결과(판정·패키지·버전·ID)는 한 번만 알린다(악성 차단은 매번). 서버가 정상 응답했을 때만 캐시를 고친다.
+  - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`와 알린 결과 키만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
 
 ## 환경 변수
 
@@ -21,7 +30,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 
 ## 규칙
 
-- 서버로는 패키지 이름·버전만 보낸다(경로·파일 내용 금지). 프로젝트 식별은 `src/project-id.ts`의 해시만 쓴다(전송은 단계 5부터).
+- 서버로는 패키지 이름·버전만 보낸다(경로·파일 내용 금지). 프로젝트 식별은 `src/project-id.ts`의 해시만 쓰고 서버로 보내지 않는다(훅 캐시 파일 이름에만).
 - 파싱 중 아무것도 실행하지 않는다. lock은 50MB 이하만 읽고, JSON의 `__proto__`·`constructor`·`prototype` 키는 버린다.
 - 이름 규칙(`src/name.ts`)은 서버 `apps/server/src/common/npm/npm-name.ts`와 같아야 한다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
 - 서버 요청은 5초 제한, 200개씩. 실패하면 검사를 건너뛴다(fail-open).

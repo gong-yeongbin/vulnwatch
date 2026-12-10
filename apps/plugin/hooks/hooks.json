@@ -1,0 +1,22 @@
+{
+	"hooks": {
+		"SessionStart": [
+			{
+				"matcher": "startup|resume",
+				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook session-start", "timeout": 10 }]
+			}
+		],
+		"PreToolUse": [
+			{
+				"matcher": "Bash",
+				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook pre-tool-use", "timeout": 10 }]
+			}
+		],
+		"PostToolUse": [
+			{
+				"matcher": "Edit|Write|Bash",
+				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook post-tool-use", "timeout": 10 }]
+			}
+		]
+	}
+}

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-// 프로젝트 식별 해시(작업 31에서 정함). 원문(경로·원격 주소)은 보내지 않고 이 값만 쓴다. 서버 전송은 단계 5부터.
+// 프로젝트 식별 해시(작업 31에서 정함). 원문(경로·원격 주소)은 쓰지 않고 이 값만 쓴다. 서버로는 보내지 않는다(훅 캐시 파일 이름에만).
 // git 원격(origin)이 있으면 정리한 원격 주소 + git 루트 기준 상대 경로(모노레포 안 여러 프로젝트 구분),
 // 없으면 프로젝트 폴더의 절대 경로를 해시한다. 아무것도 실행하지 않고 .git/config를 읽는다
 export async function projectId(projectDir: string): Promise<string> {

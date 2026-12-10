@@ -17,6 +17,8 @@ coverage
 build
 dist
 *.tsbuildinfo
+# 플러그인에 동봉하는 CLI 번들 복사본(apps/plugin build가 만든다)
+apps/plugin/bin/
 
 # Prisma 생성 클라이언트 (apps/server는 앱 안에 생성한다. apps/server/prisma/schema.prisma 참고)
 apps/server/src/generated

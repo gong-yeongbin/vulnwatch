@@ -22,6 +22,22 @@ const VALUE_FLAGS: Record<string, Set<string>> = {
 const SEPARATOR = Symbol('separator');
 type Token = string | typeof SEPARATOR;
 
+// lock을 바꿀 수 있는 npm 명령(install 줄임말들, ci, update). 이름이 있든 없든 참이다(PostToolUse가 설치 뒤 lock을 본다)
+const NPM_LOCK_COMMANDS = new Set([...SUBCOMMANDS.npm!, 'ci', 'update']);
+
+export function isNpmInstallCommand(command: string): boolean {
+	return split(tokenize(command)).some((tokens) => {
+		const at = tokens.indexOf('npm');
+		if (at === -1) return false;
+		for (let i = at + 1; i < tokens.length; i++) {
+			const token = tokens[i]!;
+			if (!token.startsWith('-')) return NPM_LOCK_COMMANDS.has(token);
+			if (VALUE_FLAGS.npm!.has(token)) i++;
+		}
+		return false;
+	});
+}
+
 export function parseInstallCommand(command: string): PackageRef[] {
 	const result: PackageRef[] = [];
 	for (const segment of split(tokenize(command))) result.push(...fromSegment(segment));

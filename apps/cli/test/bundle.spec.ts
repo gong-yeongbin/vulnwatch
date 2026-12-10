@@ -32,6 +32,6 @@ describe('단일 파일 번들 (T47)', () => {
 	it('node <번들> --help에 login·scan·status가 나온다', () => {
 		const result = spawnSync(process.execPath, [join(outdir, 'vulnwatch.js'), '--help'], { encoding: 'utf8' });
 		expect(result.status).toBe(0);
-		expect(result.stdout).toMatch(/login[\s\S]*scan[\s\S]*status/);
+		expect(result.stdout).toMatch(/login[\s\S]*scan[\s\S]*status[\s\S]*hook/);
 	});
 });

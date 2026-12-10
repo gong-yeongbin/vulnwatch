@@ -14,7 +14,18 @@ const NOW = Date.parse('2026-12-10T00:00:00Z');
 function io(env: Record<string, string | undefined> = {}, cwd = '/nonexistent-dir', store = new MemoryStore()) {
 	const out: string[] = [];
 	const err: string[] = [];
-	const value: Io = { out: (line) => out.push(line), err: (line) => err.push(line), env, cwd, store, sleep: () => Promise.resolve(), now: () => NOW };
+	const value: Io = {
+		out: (line) => out.push(line),
+		err: (line) => err.push(line),
+		env,
+		cwd,
+		store,
+		sleep: () => Promise.resolve(),
+		now: () => NOW,
+		stdin: () => Promise.resolve(''),
+		home: '/nonexistent-home',
+		cliPath: '/opt/vulnwatch.js',
+	};
 	return { value, out, err, store };
 }
 
@@ -90,6 +101,14 @@ describe('run', () => {
 			expect(out).toEqual([HELP]);
 		}
 		expect(HELP).toMatch(/login[\s\S]*scan[\s\S]*status/);
+	});
+
+	it('도움말에 hook과 세 이벤트가 있고, hook <알 수 없는 이벤트>는 stderr 한 줄·종료 코드 0 (T155)', async () => {
+		expect(HELP).toMatch(/hook[\s\S]*session-start\|pre-tool-use\|post-tool-use/);
+		const { value, out, err } = io();
+		expect(await run(['hook', 'nope'], value)).toBe(0);
+		expect(out).toEqual([]);
+		expect(err).toHaveLength(1);
 	});
 
 	it('알 수 없는 명령·옵션은 종료 코드 2', async () => {

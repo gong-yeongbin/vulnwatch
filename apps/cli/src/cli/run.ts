@@ -1,7 +1,10 @@
 import { parseArgs } from 'node:util';
 import { resolveServerUrl } from '../api/client';
+import { LOCK_WAIT_MS, lockDir } from '../auth/refresh-lock';
 import { Session } from '../auth/session';
 import type { TokenStore } from '../auth/token-store';
+import { HOOK_BUDGET_MS, type HookContext } from '../hook/check';
+import { handleTarget, HOOK_EVENTS, runHook } from '../hook/hook';
 import { login } from './login';
 import { scan, SKIPPED_MESSAGE } from './scan';
 import { status } from './status';
@@ -12,6 +15,7 @@ export const HELP = `사용법: vulnwatch <명령>
   login          브라우저로 로그인한다(Device Flow). 토큰은 macOS 키체인, 없으면 ~/.config/vulnwatch/credentials.json(권한 600)
   scan [폴더]    package-lock.json의 패키지를 검사한다(기본: 현재 폴더)
   status         로그인 여부·계정·토큰 만료 시각을 본다
+  hook <이벤트>  Claude Code 훅이 부른다(${HOOK_EVENTS.join('|')}). 훅 입력 JSON을 stdin으로 받는다
 
 환경 변수:
   VULNWATCH_URL   검사 서버 주소(기본 https://vulnwatch.example.invalid)`;
@@ -25,6 +29,10 @@ export type Io = {
 	store: TokenStore;
 	sleep: (ms: number) => Promise<void>;
 	now: () => number;
+	// hook: 훅 입력(stdin), 캐시 기본 위치(홈 폴더), 로그인 안내에 넣을 CLI 실행 경로
+	stdin: () => Promise<string>;
+	home: string;
+	cliPath: string;
 };
 
 // 종료 코드를 돌려준다. scan은 검사 결과·장애·잘못된 서버 주소·로그인 필요와 상관없이 0이고(훅에서 0이 아니면 차단이 된다),
@@ -44,6 +52,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
 		io.out(HELP);
 		return 0;
 	}
+	if (command === 'hook') {
+		// 8초는 훅 시작부터 센다(토큰 재발급 잠금 대기도 이 안에서)
+		const deadline = Date.now() + HOOK_BUDGET_MS;
+		return runHook(rest[0], io, (_event, target) => handleTarget(target, hookContext(io, deadline)));
+	}
 	if (command !== 'login' && command !== 'status' && command !== 'scan') {
 		io.err(`알 수 없는 명령: ${command}`);
 		io.err(HELP);
@@ -62,7 +75,19 @@ export async function run(argv: string[], io: Io): Promise<number> {
 	}
 	if (command === 'login') return login(serverUrl, io.store, io);
 	if (command === 'status') return status(serverUrl, io.store, io);
-	return scan(rest[0] ?? io.cwd, serverUrl, io, new Session(serverUrl, io.store, io.now));
+	return scan(rest[0] ?? io.cwd, serverUrl, io, new Session(serverUrl, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => Date.now() + LOCK_WAIT_MS }));
+}
+
+// 대상이 있을 때만 만든다. 서버 주소가 잘못되면 이유를 stderr에 내고 server null(건너뜀 한 줄, fail-open)
+function hookContext(io: Io, deadline: number): HookContext {
+	let server: HookContext['server'] = null;
+	try {
+		const url = resolveServerUrl(io.env);
+		server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }) };
+	} catch (error) {
+		io.err((error as Error).message);
+	}
+	return { server, deadline, env: io.env, home: io.home, cliPath: io.cliPath, out: io.out };
 }
 
 function parse(argv: string[]) {
