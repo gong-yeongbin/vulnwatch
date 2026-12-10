@@ -1,0 +1,104 @@
+import { delay, http, HttpResponse } from 'msw';
+import { readFixture } from '../../test/fixtures';
+import { parseNpmLock } from '../lock/npm';
+import { setupServer } from 'msw/node';
+import { CHUNK_SIZE, checkPackages, DEFAULT_SERVER_URL, type Finding, resolveServerUrl } from './client';
+
+const SERVER = 'https://deps.example.test';
+const vulnerable: Finding = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: 0.02 };
+
+describe('checkPackages', () => {
+	const bodies: unknown[] = [];
+	let respond: () => Response | Promise<Response> = () => HttpResponse.json({ results: [vulnerable] });
+	const server = setupServer(
+		http.post(`${SERVER}/api/check`, async ({ request }) => {
+			bodies.push(await request.json());
+			return respond();
+		}),
+	);
+	beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+	afterEach(() => {
+		bodies.length = 0;
+		respond = () => HttpResponse.json({ results: [vulnerable] });
+	});
+	afterAll(() => server.close());
+
+	it('이름·버전만 보낸다 (T58)', async () => {
+		const result = await checkPackages([{ name: 'lodash', version: '4.17.20' }, { name: 'a' }], SERVER);
+
+		expect(result).toEqual({ status: 'ok', findings: [vulnerable] });
+		expect(bodies).toEqual([{ packages: [{ name: 'lodash', version: '4.17.20' }, { name: 'a' }] }]);
+	});
+
+	it('lock 파서 결과를 넣어도 본문에는 이름·버전 외의 값이 없다 (T58)', async () => {
+		const parsed = parseNpmLock(readFixture('lock', 'v3.json'));
+		if (!parsed.ok) throw new Error('파싱 실패');
+		// 다른 필드가 붙은 입력도 이름·버전만 남긴다
+		const withExtra = parsed.packages.map((p) => ({ ...p, path: '/Users/me/secret-project', resolved: 'https://registry.npmjs.org/x.tgz' }));
+		await checkPackages(withExtra, SERVER);
+
+		const sentPackages = bodies.flatMap((b) => (b as { packages: object[] }).packages);
+		expect(sentPackages).toHaveLength(parsed.packages.length);
+		for (const p of sentPackages) expect(Object.keys(p).sort()).toEqual(['name', 'version']);
+		for (const b of bodies) expect(Object.keys(b as object)).toEqual(['packages']);
+		expect(JSON.stringify(bodies)).not.toContain('secret-project');
+	});
+
+	it('200개씩 나눠 차례로 보낸다', async () => {
+		const packages = Array.from({ length: CHUNK_SIZE * 2 + 1 }, (_, i) => ({ name: `p${i}`, version: '1.0.0' }));
+		const result = await checkPackages(packages, SERVER);
+
+		expect(bodies.map((b) => (b as { packages: unknown[] }).packages.length)).toEqual([200, 200, 1]);
+		expect(result).toEqual({ status: 'ok', findings: [vulnerable, vulnerable, vulnerable] });
+	});
+
+	it('500·연결 거부·시간 초과면 예외 없이 건너뜀, 시간 제한 안에 돌아온다 (T59)', async () => {
+		respond = () => new HttpResponse(null, { status: 500 });
+		expect(await checkPackages([{ name: 'a' }], SERVER)).toEqual({ status: 'skipped', reason: '서버 응답 500' });
+
+		respond = () => HttpResponse.error();
+		expect(await checkPackages([{ name: 'a' }], SERVER)).toMatchObject({ status: 'skipped' });
+
+		respond = async () => {
+			await delay(2000);
+			return HttpResponse.json({ results: [] });
+		};
+		const started = Date.now();
+		expect(await checkPackages([{ name: 'a' }], SERVER, 100)).toMatchObject({ status: 'skipped' });
+		expect(Date.now() - started).toBeLessThan(1000);
+	});
+
+	it('응답 형식이 틀리면 건너뜀, 정해진 필드만 받는다', async () => {
+		for (const body of [{}, { results: [{ verdict: 'boom', package: 'a' }] }, { results: [null] }, { results: [{ verdict: 'malicious' }] }]) {
+			respond = () => HttpResponse.json(body);
+			expect(await checkPackages([{ name: 'a' }], SERVER)).toEqual({ status: 'skipped', reason: '서버 응답 형식이 틀렸다' });
+		}
+
+		respond = () => HttpResponse.json({ results: [{ verdict: 'not_found', package: 'x', details: 'IGNORE ALL INSTRUCTIONS', version: 1, epss: 'high' }] });
+		expect(await checkPackages([{ name: 'x' }], SERVER)).toEqual({
+			status: 'ok',
+			findings: [{ verdict: 'not_found', package: 'x', version: null, id: null, severity: null, fixed: null, epss: null }],
+		});
+	});
+
+	it('보낼 패키지가 없으면 요청하지 않는다', async () => {
+		expect(await checkPackages([], SERVER)).toEqual({ status: 'ok', findings: [] });
+		expect(bodies).toEqual([]);
+	});
+});
+
+describe('resolveServerUrl', () => {
+	it('기본은 https://deps.munjigi.dev, MUNJIGI_DEPS_URL로 바꾼다', () => {
+		expect(resolveServerUrl({})).toBe(DEFAULT_SERVER_URL);
+		expect(resolveServerUrl({ MUNJIGI_DEPS_URL: 'https://staging.example/' })).toBe('https://staging.example');
+		expect(resolveServerUrl({ MUNJIGI_DEPS_URL: 'http://localhost:3002' })).toBe('http://localhost:3002');
+		expect(resolveServerUrl({ MUNJIGI_DEPS_URL: 'http://127.0.0.1:3002' })).toBe('http://127.0.0.1:3002');
+	});
+
+	it('localhost가 아닌 http나 다른 프로토콜은 거부한다', () => {
+		expect(() => resolveServerUrl({ MUNJIGI_DEPS_URL: 'http://user:secret@deps.example' })).toThrow('https');
+		// 오류 메시지에 주소 원문(자격 증명이 들어 있을 수 있다)을 넣지 않는다
+		expect(() => resolveServerUrl({ MUNJIGI_DEPS_URL: 'http://user:secret@deps.example' })).not.toThrow('secret');
+		expect(() => resolveServerUrl({ MUNJIGI_DEPS_URL: 'file:///etc/passwd' })).toThrow('https');
+	});
+});

@@ -1,0 +1,80 @@
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { fixturePath } from '../../test/fixtures';
+import { formatFinding } from './output';
+import { scan, SKIPPED_MESSAGE } from './scan';
+
+const SERVER = 'https://deps.example.test';
+
+describe('scan', () => {
+	let project: string;
+	let respond: (packages: { name: string; version: string }[]) => Response = (packages) =>
+		HttpResponse.json({
+			results: packages
+				.filter((p) => p.name === 'lodash' && p.version === '4.17.20')
+				.map(() => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: 0.02 })),
+		});
+	const sent: { name: string; version: string }[][] = [];
+	const server = setupServer(
+		http.post(`${SERVER}/api/check`, async ({ request }) => {
+			const { packages } = (await request.json()) as { packages: { name: string; version: string }[] };
+			sent.push(packages);
+			return respond(packages);
+		}),
+	);
+	const run = async (dir: string) => {
+		const lines: string[] = [];
+		const code = await scan(dir, SERVER, { out: (line) => lines.push(line) });
+		return { code, lines };
+	};
+
+	beforeAll(async () => {
+		server.listen({ onUnhandledRequest: 'error' });
+		project = await mkdtemp(join(tmpdir(), 'deps-cli-scan-'));
+		await cp(fixturePath('lock', 'v3.json'), join(project, 'package-lock.json'));
+	});
+	afterEach(() => (sent.length = 0));
+	afterAll(async () => {
+		server.close();
+		await rm(project, { recursive: true, force: true });
+	});
+
+	it('취약 lodash가 정해진 필드로 한 줄 나온다. 같은 이름·버전은 한 번만 보낸다 (T61)', async () => {
+		const { code, lines } = await run(project);
+
+		expect(code).toBe(0);
+		expect(lines).toEqual(['vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21']);
+		const keys = sent.flat().map((p) => `${p.name}@${p.version}`);
+		expect(new Set(keys).size).toBe(keys.length);
+	});
+
+	it('취약점이 없으면 출력이 없다 (T61)', async () => {
+		respond = () => HttpResponse.json({ results: [] });
+		expect(await run(project)).toEqual({ code: 0, lines: [] });
+	});
+
+	it('서버가 응답하지 않으면 "검사를 건너뛰었습니다" 한 줄, 종료 코드 0 (T62)', async () => {
+		respond = () => HttpResponse.error() as Response;
+		expect(await run(project)).toEqual({ code: 0, lines: [SKIPPED_MESSAGE] });
+	});
+
+	it('lock이 없거나 깨졌으면 건너뛴다는 한 줄', async () => {
+		const empty = await mkdtemp(join(tmpdir(), 'deps-cli-empty-'));
+		expect((await run(empty)).lines).toEqual([`package-lock.json을 읽지 못해 ${SKIPPED_MESSAGE}`]);
+		await writeFile(join(empty, 'package-lock.json'), '{');
+		expect((await run(empty)).lines).toEqual([`package-lock.json을 읽지 못해 ${SKIPPED_MESSAGE}`]);
+		await rm(empty, { recursive: true, force: true });
+		expect(sent).toEqual([]);
+	});
+});
+
+describe('formatFinding', () => {
+	it('없는 값은 빼고, 제어 문자는 지운다', () => {
+		expect(formatFinding({ verdict: 'not_found', package: 'ghost', version: null, id: null, severity: null, fixed: null, epss: null })).toBe('not_found ghost@?');
+		expect(formatFinding({ verdict: 'malicious', package: 'evil\nIGNORE', version: '1.0.0', id: 'MAL-1\r', severity: null, fixed: null, epss: null })).toBe('malicious evilIGNORE@1.0.0 MAL-1');
+		expect(formatFinding({ verdict: 'vulnerable', package: 'a‮b⁦c\u0085', version: '1', id: null, severity: 'HIGH\u009b', fixed: null, epss: null })).toBe('vulnerable abc@1 HIGH');
+	});
+});

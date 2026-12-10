@@ -1,0 +1,13 @@
+{
+	"extends": "@repo/typescript-config/base.json",
+	"compilerOptions": {
+		// esbuild가 번들하므로 tsc는 타입 검사만 한다. 상대 import에 확장자를 붙이지 않는다
+		"module": "ESNext",
+		"moduleResolution": "Bundler",
+		"noEmit": true,
+		"declaration": false,
+		"declarationMap": false,
+		"types": ["node", "vitest/globals"]
+	},
+	"include": ["src", "test", "vitest.config.mts"]
+}
