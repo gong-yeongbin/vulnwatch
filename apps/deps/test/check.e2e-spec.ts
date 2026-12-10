@@ -1,14 +1,15 @@
-import { randomInt } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import request from 'supertest';
+import { signIn } from './auth';
 import { npmFixture } from './fixtures';
 import { AppModule } from '@/app.module';
 import { configureApp, createFastifyAdapter } from '@/common/configure-app';
-import { RATE_LIMIT_PER_MINUTE, rateLimitKey } from '@/common/http/rate-limit.guard';
+import { RATE_LIMITS, rateLimitKey } from '@/common/http/rate-limit.guard';
 import { PrismaService } from '@/infra/prisma/prisma.service';
 import { ValkeyService } from '@/infra/valkey/valkey.service';
 import { type CheckResponse, MAX_PACKAGES } from '@/modules/check/dto/check.dto';
@@ -27,9 +28,10 @@ describe('검사 API', () => {
 	);
 	let app: NestFastifyApplication;
 	let valkey: ValkeyService;
-	// 테스트마다 다른 IP로 보내 호출 제한에 걸리지 않게 한다(trustProxy: 1이라 X-Forwarded-For가 클라이언트 IP다)
-	const randomIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
-	const check = (body: object, ip = randomIp()) => request(app.getHttpServer()).post('/api/check').set('x-forwarded-for', ip).send(body);
+	// 검사 API는 액세스 토큰이 필요하다(단계 4). 호출 제한은 사용자 기준이라 테스트마다 다른 사용자로 보낸다
+	let token: string;
+	const newUserToken = async () => (await signIn(app, `check-${randomUUID()}@example.com`)).access_token;
+	const check = (body: object, bearer = token) => request(app.getHttpServer()).post('/api/check').set('authorization', `Bearer ${bearer}`).send(body);
 	// apps/deps/CLAUDE.md: 지울 때는 deps: 접두사로 SCAN한다
 	const clearRegistryCache = async () => {
 		for await (const keys of valkey.scanStream({ match: 'deps:registry:*', count: 500 }) as AsyncIterable<string[]>) if (keys.length > 0) await valkey.del(...keys);
@@ -45,6 +47,7 @@ describe('검사 API', () => {
 		await app.listen(0, '127.0.0.1');
 		valkey = app.get(ValkeyService);
 		await clearRegistryCache();
+		token = await newUserToken();
 
 		const prisma = app.get(PrismaService);
 		await prisma.vulnerabilities.deleteMany();
@@ -73,7 +76,16 @@ describe('검사 API', () => {
 		server.close();
 	});
 
-	it('인증 없이 취약·통과·없음·악성을 한 번에 판정한다. 악성이 맨 위 (T41)', async () => {
+	it('토큰 없이는 401과 WWW-Authenticate, 유효한 토큰이면 200 (T86, T84)', async () => {
+		const anonymous = await request(app.getHttpServer()).post('/api/check').send({ packages: [] });
+		expect(anonymous.status).toBe(401);
+		expect(anonymous.body).toEqual({ code: 'unauthenticated', message: '인증이 필요합니다.' });
+		expect(anonymous.headers['www-authenticate']).toBe('Bearer resource_metadata="http://localhost:3002/.well-known/oauth-protected-resource"');
+
+		expect((await check({ packages: [] })).status).toBe(200);
+	});
+
+	it('취약·통과·없음·악성을 한 번에 판정한다. 악성이 맨 위 (T41)', async () => {
 		const response = await check({
 			packages: [
 				{ name: 'lodash', version: '4.17.20' },
@@ -128,20 +140,20 @@ describe('검사 API', () => {
 		expect(response.text).not.toContain('Command Injection');
 	});
 
-	it('같은 IP로 제한+1번째 호출은 429 rate_limited, 다른 IP는 200. 카운터 키는 deps: 접두사 (T44)', async () => {
+	it('같은 사용자로 제한+1번째 호출은 429 rate_limited, 다른 사용자는 200. 카운터 키는 deps: 접두사 (T44, T87)', async () => {
 		// 1분 창 경계를 넘으면 카운터가 새로 시작한다. 경계 직전이면 다음 창까지 기다린다
 		const msLeft = 60_000 - (Date.now() % 60_000);
-		if (msLeft < 5_000) await sleep(msLeft);
-		const ip = randomIp();
-		for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++) expect((await check({ packages: [] }, ip)).status).toBe(200);
+		if (msLeft < 8_000) await sleep(msLeft);
+		const { user, access_token: busy } = await signIn(app, `check-${randomUUID()}@example.com`);
+		for (let i = 0; i < RATE_LIMITS.check.limit; i++) expect((await check({ packages: [] }, busy)).status).toBe(200);
 
-		const limited = await check({ packages: [] }, ip);
+		const limited = await check({ packages: [] }, busy);
 		expect(limited.status).toBe(429);
 		expect(limited.body).toEqual({ code: 'rate_limited', message: '요청이 너무 많습니다.' });
-		expect((await check({ packages: [] }, randomIp())).status).toBe(200);
+		expect((await check({ packages: [] }, await newUserToken())).status).toBe(200);
 
-		const key = rateLimitKey(ip, new Date());
+		const key = rateLimitKey('check', `u${user.id}`, new Date());
 		expect(key.startsWith('deps:')).toBe(true);
 		expect(await valkey.exists(key)).toBe(1);
-	}, 15_000);
+	}, 20_000);
 });

@@ -67,3 +67,53 @@ model collect_state {
   name  String   @id
   value DateTime
 }
+
+// Google 계정으로 로그인한 사용자. google_sub(ID 토큰의 sub)로 찾는다
+model users {
+  id             Int              @id @default(autoincrement())
+  google_sub     String           @unique
+  email          String
+  name           String?
+  created_at     DateTime         @default(now())
+  updated_at     DateTime         @updatedAt
+  refresh_tokens refresh_tokens[]
+}
+
+// OAuth 클라이언트. DCR로 등록한 MCP 클라이언트(authorization_code)와 마이그레이션이 넣는 CLI(munjigi-cli, device_code).
+// 모두 공개 클라이언트(비밀 없음, PKCE·device flow로 보호)다
+model oauth_clients {
+  id             String           @id
+  client_name    String
+  redirect_uris  String[]         @default([])
+  grant_types    String[]
+  created_at     DateTime         @default(now())
+  refresh_tokens refresh_tokens[]
+}
+
+// 리프레시 토큰. 원문은 저장하지 않고 SHA-256 해시만 둔다.
+// family_id는 한 번의 로그인에서 이어진 교체 계열이다. 이미 쓴(used_at) 토큰이 다시 오면 계열 전체에 revoked_at을 찍는다
+model refresh_tokens {
+  id         BigInt        @id @default(autoincrement())
+  token_hash String        @unique
+  family_id  String
+  user_id    Int
+  client_id  String
+  expires_at DateTime
+  used_at    DateTime?
+  revoked_at DateTime?
+  created_at DateTime      @default(now())
+  user       users         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  client     oauth_clients @relation(fields: [client_id], references: [id], onDelete: Cascade)
+
+  @@index([family_id])
+}
+
+// 액세스 토큰 ES256 서명 키. 개인 키는 DEPS_KEY_ENCRYPTION_KEY로 암호화한 JWK다.
+// retired_at이 없는 키 하나로 서명하고, 교체된 키는 retired_at 뒤 잠시 JWKS에 남아 이전 토큰을 검증한다
+model signing_keys {
+  kid             String    @id
+  public_jwk      Json
+  private_jwk_enc String
+  created_at      DateTime  @default(now())
+  retired_at      DateTime?
+}

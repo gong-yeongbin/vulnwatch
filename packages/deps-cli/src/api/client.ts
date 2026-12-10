@@ -17,7 +17,8 @@ export type Finding = {
 	epss: number | null;
 };
 
-export type CheckResult = { status: 'ok'; findings: Finding[] } | { status: 'skipped'; reason: string };
+// unauthorized: 401(토큰 만료·폐기). 호출한 쪽이 재발급 뒤 한 번 다시 시도한다
+export type CheckResult = { status: 'ok'; findings: Finding[] } | { status: 'skipped'; reason: string } | { status: 'unauthorized' };
 
 // MUNJIGI_DEPS_URL로 서버 주소를 바꾼다. https만, http는 로컬 개발 서버(localhost)만 받는다
 export function resolveServerUrl(env: Record<string, string | undefined>): string {
@@ -29,17 +30,18 @@ export function resolveServerUrl(env: Record<string, string | undefined>): strin
 }
 
 // 이름·버전만 보낸다. 200개씩 나눠 차례로 보내고, 하나라도 실패하면 전체를 건너뛴다(일부만 검사한 결과를 내지 않는다)
-export async function checkPackages(packages: PackageRef[], serverUrl: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<CheckResult> {
+export async function checkPackages(packages: PackageRef[], serverUrl: string, accessToken: string, timeoutMs = REQUEST_TIMEOUT_MS): Promise<CheckResult> {
 	const findings: Finding[] = [];
 	for (let i = 0; i < packages.length; i += CHUNK_SIZE) {
 		const chunk = packages.slice(i, i + CHUNK_SIZE).map(({ name, version }) => (version === undefined ? { name } : { name, version }));
 		try {
 			const response = await fetch(`${serverUrl}/api/check`, {
 				method: 'POST',
-				headers: { 'content-type': 'application/json' },
+				headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
 				body: JSON.stringify({ packages: chunk }),
 				signal: AbortSignal.timeout(timeoutMs),
 			});
+			if (response.status === 401) return { status: 'unauthorized' };
 			if (!response.ok) return { status: 'skipped', reason: `서버 응답 ${response.status}` };
 			const results = toFindings(await response.json());
 			if (!results) return { status: 'skipped', reason: '서버 응답 형식이 틀렸다' };

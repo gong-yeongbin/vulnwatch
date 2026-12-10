@@ -6,7 +6,7 @@ const isControl = (char: string) => {
 	const code = char.charCodeAt(0);
 	return code < 0x20 || (code >= 0x7f && code <= 0x9f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069);
 };
-const clean = (value: string) => [...value].filter((char) => !isControl(char)).join('');
+export const clean = (value: string) => [...value].filter((char) => !isControl(char)).join('');
 
 export function formatFinding(finding: Finding): string {
 	const parts = [finding.verdict, `${finding.package}@${finding.version ?? '?'}`];

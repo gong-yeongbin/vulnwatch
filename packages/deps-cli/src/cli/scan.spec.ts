@@ -5,9 +5,11 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { fixturePath } from '../../test/fixtures';
 import { formatFinding } from './output';
-import { scan, SKIPPED_MESSAGE } from './scan';
+import { type Auth, scan, SKIPPED_MESSAGE } from './scan';
 
 const SERVER = 'https://deps.example.test';
+// 토큰 흐름은 scan-auth.spec.ts가 본다. 여기서는 언제나 유효한 토큰
+const auth: Auth = { accessToken: () => Promise.resolve({ kind: 'ok', token: 't' }), refresh: () => Promise.resolve({ kind: 'login' }) };
 
 describe('scan', () => {
 	let project: string;
@@ -27,7 +29,7 @@ describe('scan', () => {
 	);
 	const run = async (dir: string) => {
 		const lines: string[] = [];
-		const code = await scan(dir, SERVER, { out: (line) => lines.push(line) });
+		const code = await scan(dir, SERVER, { out: (line) => lines.push(line) }, auth);
 		return { code, lines };
 	};
 

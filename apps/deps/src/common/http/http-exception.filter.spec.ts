@@ -9,7 +9,12 @@ describe('toErrorBody', () => {
 
 	it('객체 없이 던진 예외는 상태 코드별 기본 code로 바꾼다', () => {
 		expect(toErrorBody(new ForbiddenException())).toEqual({ status: 403, body: { code: 'forbidden', message: '권한이 없습니다.' } });
-		expect(toErrorBody(new ConflictException('중복')).body.code).toBe('conflict');
+		expect(toErrorBody(new ConflictException('중복')).body).toMatchObject({ code: 'conflict' });
+	});
+
+	it('OAuth 프로토콜 오류 { error, error_description }은 그대로 낸다', () => {
+		const body = { error: 'invalid_grant', error_description: '인가 코드가 유효하지 않습니다.' };
+		expect(toErrorBody(new HttpException(body, 400))).toEqual({ status: 400, body });
 	});
 
 	it('기본 code가 없는 상태 코드는 internal_error', () => {

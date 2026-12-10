@@ -1,6 +1,6 @@
-import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
-import { RateLimitGuard } from '@/common/http/rate-limit.guard';
-import { Public } from '@/modules/auth/decorators';
+import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { RateLimit } from '@/common/http/rate-limit.guard';
+import { Authenticated } from '@/modules/auth/decorators';
 import { CheckService } from './check.service';
 import { type CheckResponse, CheckRequestDto } from './dto/check.dto';
 
@@ -8,9 +8,9 @@ import { type CheckResponse, CheckRequestDto } from './dto/check.dto';
 export class CheckController {
 	constructor(private readonly checks: CheckService) {}
 
-	// 인증 없이 부른다(토큰은 단계 4). IP별 호출 제한이 있다
-	@Public()
-	@UseGuards(RateLimitGuard)
+	// 액세스 토큰이 필요하다(단계 4). 사용자당 분당 120회
+	@Authenticated()
+	@RateLimit('check')
 	@Post('check')
 	@HttpCode(200)
 	async check(@Body() body: CheckRequestDto): Promise<CheckResponse> {

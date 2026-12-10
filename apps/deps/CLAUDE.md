@@ -11,7 +11,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)이 부르�
 - 하지 않는 것(`console.log` 금지, nestjs-pino `Logger`, 비밀 값·인증 헤더를 로그에 남기지 않음, `@/*` 외 별칭 금지).
 - 엔드포인트의 요청·응답·오류 형식(`{ code, message }`, `validation_failed` + `details`, 커스텀 예외 클래스 없음).
 - 인증: 전역 가드 deny-by-default. 모든 라우트에 `@Public()` 또는 `@Authenticated()`(`src/modules/auth/decorators.ts`).
-  둘 다 없으면 403 `forbidden`. 토큰 검증은 단계 4에서 붙고, 그 전까지 `@Authenticated` 라우트는 401이다.
+  둘 다 없으면 403 `forbidden`. `@Authenticated`는 deps가 발급한 ES256 액세스 JWT를 검증한다(아래 "인증").
 - 테스트: 유닛은 `src/**/*.spec.ts`, e2e는 `test/*.e2e-spec.ts`. 커버리지 4지표 90%(`vitest.config.mts`).
 - 함정(e2e의 Fastify `ready()`, `pnpm build` 후 `node dist/main`으로 `/health` 확인, SWC 유지).
 
@@ -29,6 +29,19 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)이 부르�
 - **Prisma 생성 클라이언트는 `src/generated/prisma`.** 백엔드는 기본 출력(node_modules)을 쓰므로 같은 곳에 생성하면
   백엔드가 깨진다. 생성 파일은 git·coverage·eslint에서 제외돼 있다. import는 `@/generated/prisma/client`.
 - 로컬 포트는 3002(`.env.example`). 백엔드는 3001(로컬 3010).
+
+## 인증 (OAuth 2.1 인가 서버 겸 리소스 서버)
+
+- deps가 직접 토큰을 낸다. 사용자 확인만 Google OIDC(`modules/google`)에 맡긴다. 프로토콜은 `modules/oauth`, 세션·사용자는 `modules/account`.
+- 액세스 토큰은 ES256 JWT 1시간(`typ: at+jwt`, `iss`=`aud`=`DEPS_PUBLIC_URL`). 리프레시는 30일, DB에는 SHA-256 해시만, 매번 교체하고 재사용이면 계열 전체 폐기.
+- 서명 키는 `signing_keys` 테이블. 개인 JWK는 `DEPS_KEY_ENCRYPTION_KEY`(32바이트 base64)로 AES-256-GCM 암호화. 30일마다 교체(Valkey 락), 이전 키는 2시간 JWKS에 남는다.
+  `DEPS_KEY_ENCRYPTION_KEY`를 바꾸면 기존 키를 풀 수 없으니 바꾸지 않는다.
+- OAuth 프로토콜 엔드포인트의 오류는 RFC 형식 `{ error, error_description }`(`oauth-error.ts`). 다른 API는 `{ code, message }` 그대로.
+- 브라우저 화면(동의·기기 승인·로그인 실패)은 서버가 그리는 HTML이다(`views.ts`, JS 없음, CSRF 토큰, 출력은 모두 `escapeHtml`).
+- CLI 클라이언트 `munjigi-cli`(device_code·refresh_token)는 마이그레이션이 넣는다. MCP 클라이언트는 DCR(`/oauth/register`)로 등록한다.
+- Google 클라이언트는 deps 전용이다. 콘솔에 `<DEPS_PUBLIC_URL>/auth/google/callback`을 승인된 redirect URI로 등록한다.
+- 테스트: 서비스 유닛은 `test/fakes.ts`의 메모리 저장소, Google은 `test/google.ts`(테스트 RSA 키 + msw), e2e 로그인 우회는 `test/auth.ts`의 `signIn`.
+  `oauth.integration.spec.ts`는 로컬 deps database의 `signing_keys`를 비운다(서버가 다음 기동 때 새로 만든다).
 
 ## 로컬 DB
 
