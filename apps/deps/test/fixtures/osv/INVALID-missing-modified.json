@@ -1,0 +1,1 @@
+{"schema_version":"1.7.3","id":"GHSA-test-miss-ing0","affected":[{"package":{"name":"some-package","ecosystem":"npm"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.0.0"}]}]}]}

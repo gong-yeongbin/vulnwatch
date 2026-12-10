@@ -12,7 +12,7 @@ export default defineConfig({
 			provider: 'v8',
 			include: ['src/**/*.ts'],
 			// src/generated는 prisma generate가 만든 코드다(직접 쓴 코드가 아니다)
-			exclude: ['src/**/*.module.ts', 'src/main.ts', 'src/generated/**'],
+			exclude: ['src/**/*.module.ts', 'src/main.ts', 'src/main.import-osv.ts', 'src/generated/**'],
 			// 4지표 90% 미만이면 pnpm test가 실패한다. 근거는 루트 CLAUDE.md "완료 기준".
 			thresholds: { lines: 90, branches: 90, functions: 90, statements: 90 },
 		},

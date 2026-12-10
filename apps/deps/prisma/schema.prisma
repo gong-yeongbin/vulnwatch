@@ -10,3 +10,60 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+// OSV 레코드 하나(GHSA-·MAL- 등). id는 OSV id 그대로다.
+model vulnerabilities {
+  id              String            @id
+  summary         String?
+  details         String?
+  // GHSA의 database_specific.severity(LOW·MODERATE·HIGH·CRITICAL). 없으면 null
+  severity        String?
+  // MAL- 레코드. 검사에서 항상 맨 위에 둔다
+  malicious       Boolean           @default(false)
+  published       DateTime?
+  modified        DateTime
+  // OSV가 철회한 레코드. 행은 남기고 검사에서 뺀다
+  withdrawn       DateTime?
+  affected_ranges affected_ranges[]
+  aliases         aliases[]
+}
+
+// npm 패키지별 영향 범위. OSV SEMVER 이벤트를 (introduced, fixed | last_affected) 한 쌍씩 한 행으로 편다.
+// 범위 없이 버전 목록만 있는 항목은 introduced가 null이고 versions에 담는다.
+model affected_ranges {
+  id               Int             @id @default(autoincrement())
+  vulnerability_id String
+  package          String
+  introduced       String?
+  fixed            String?
+  last_affected    String?
+  versions         String[]        @default([])
+  vulnerability    vulnerabilities @relation(fields: [vulnerability_id], references: [id], onDelete: Cascade)
+
+  @@index([package])
+  @@index([vulnerability_id])
+}
+
+// CVE·GHSA 별칭. CVE로 EPSS를 찾고, CVE·GHSA 어느 쪽으로도 상세를 찾는다.
+model aliases {
+  vulnerability_id String
+  alias            String
+  vulnerability    vulnerabilities @relation(fields: [vulnerability_id], references: [id], onDelete: Cascade)
+
+  @@id([vulnerability_id, alias])
+  @@index([alias])
+}
+
+// EPSS 하루치 점수. 매일 전체를 교체한다.
+model epss {
+  cve        String   @id
+  score      Float
+  percentile Float
+  score_date DateTime @db.Date
+}
+
+// 수집 진행 상태. name이 'osv_modified'면 value는 OSV 변경분을 어디까지 반영했는지(수정 목록의 시각)다.
+model collect_state {
+  name  String   @id
+  value DateTime
+}

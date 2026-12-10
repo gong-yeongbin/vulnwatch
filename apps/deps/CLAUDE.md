@@ -37,6 +37,13 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)이 부르�
 - deps를 추가하기 전부터 쓰던 볼륨이면 `pnpm docker:down`(볼륨 삭제) 후 `pnpm docker:up` 한 번이 필요하다.
   **munjigi 로컬 데이터도 지워진다.** 그 뒤 `pnpm db:deploy && pnpm db:seed`로 다시 채운다.
   루트 `pnpm dev`는 종료할 때 `docker:down`을 부르므로 매번 새 볼륨으로 시작한다.
-- `apps/deps/.env`를 `.env.example`에서 만든다. 셸에 백엔드용 `DATABASE_URL`이 있으면 `prisma.config.ts`가 `.env`보다
-  셸 값을 쓰므로 deps 마이그레이션이 munjigi로 간다. 그럴 땐 셸 변수를 지우고 실행한다.
+- `apps/deps/.env`를 `.env.example`에서 만든다. `prisma.config.ts`는 `.env` 값으로 셸 값을 덮는다(백엔드와 다르다).
+  셸에 백엔드용 `DATABASE_URL`(munjigi)이 남아 있어도 deps 마이그레이션이 munjigi로 가지 않게 하기 위해서다.
+  `.env`가 없으면 셸 값을 쓴다(CI는 step env로 deps database를 준다).
 - 스크립트: `pnpm --filter deps run migrate`(마이그레이션 파일만 생성), `deploy`, `generate`. 루트 `pnpm db:*`가 백엔드 다음에 deps를 돌린다.
+- `migrate`(migrate dev)는 shadow database를 만들어야 하는데 `deps` role에 CREATEDB가 없어 P3014로 실패한다.
+  첫 마이그레이션은 `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`로 만들었다.
+- OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter deps build && pnpm --filter deps import-osv`.
+  그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분과 EPSS를 받는다(Valkey 락 `deps:lock:collect`).
+- `src/modules/collect/adapters/*.spec.ts` 중 통합 테스트는 로컬 deps database의 vulnerabilities·epss를 비우고 쓴다.
+  `pnpm test` 뒤에는 실데이터가 fixture로 바뀌어 있다.

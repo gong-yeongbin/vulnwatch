@@ -1,0 +1,73 @@
+import { osvFixture } from '../../../../test/fixtures';
+import { toVulnerability } from './osv-record';
+
+describe('toVulnerability', () => {
+	it('실제 lodash 레코드(GHSA-p6mc-m468-83gw)를 영향 범위·심각도·별칭이 있는 행으로 바꾼다', () => {
+		const v = toVulnerability(osvFixture('GHSA-p6mc-m468-83gw'))!;
+
+		expect(v).toMatchObject({
+			id: 'GHSA-p6mc-m468-83gw',
+			summary: 'Prototype Pollution in lodash',
+			severity: 'HIGH',
+			malicious: false,
+			published: new Date('2020-07-15T19:15:48Z'),
+			modified: new Date('2025-08-12T21:56:17.174859Z'),
+			withdrawn: null,
+			aliases: ['CVE-2020-8203'],
+		});
+		expect(v.ranges).toContainEqual({ package: 'lodash', introduced: '3.7.0', fixed: '4.17.19', last_affected: null, versions: [] });
+		expect(v.ranges).toContainEqual({ package: 'lodash.pick', introduced: '4.0.0', fixed: null, last_affected: '4.4.0', versions: [] });
+		// RubyGems 항목(lodash-rails)은 버린다
+		expect(v.ranges.map((r) => r.package)).not.toContain('lodash-rails');
+		expect(v.ranges).toHaveLength(7);
+	});
+
+	it('MAL- 레코드는 악성으로 표시하고 그 패키지 전체 버전을 덮는다', () => {
+		const v = toVulnerability(osvFixture('MAL-2023-1'))!;
+
+		expect(v.malicious).toBe(true);
+		expect(v.severity).toBeNull();
+		expect(v.ranges).toEqual([{ package: '@hyperion-util/cookies', introduced: '0', fixed: null, last_affected: null, versions: [] }]);
+	});
+
+	it('필수 필드가 빠졌거나 패키지 이름이 npm 규칙에 맞지 않으면 null', () => {
+		expect(toVulnerability(osvFixture('INVALID-missing-modified'))).toBeNull();
+		expect(toVulnerability(osvFixture('INVALID-bad-name'))).toBeNull();
+		expect(toVulnerability(null)).toBeNull();
+		expect(toVulnerability({ id: 'X', modified: 'not a date', affected: [] })).toBeNull();
+	});
+
+	const base = { id: 'GHSA-xxxx', modified: '2024-01-01T00:00:00Z' };
+	const npm = (name: string, extra: object) => ({ package: { name, ecosystem: 'npm' }, ...extra });
+
+	it('닫히지 않은 introduced는 끝이 열린 범위, introduced 없는 fixed는 무시한다', () => {
+		const v = toVulnerability({ ...base, affected: [npm('a', { ranges: [{ type: 'SEMVER', events: [{ fixed: '0.1.0' }, { introduced: '1.0.0' }, { fixed: '1.2.0' }, { introduced: '2.0.0' }] }] })] })!;
+
+		expect(v.ranges).toEqual([
+			{ package: 'a', introduced: '1.0.0', fixed: '1.2.0', last_affected: null, versions: [] },
+			{ package: 'a', introduced: '2.0.0', fixed: null, last_affected: null, versions: [] },
+		]);
+	});
+
+	it('범위가 없으면 버전 목록을 쓰고, 둘 다 없는 항목만 있으면 null', () => {
+		const withVersions = toVulnerability({ ...base, affected: [npm('a', { versions: ['1.0.0', '1.0.1'] })] })!;
+		expect(withVersions.ranges).toEqual([{ package: 'a', introduced: null, fixed: null, last_affected: null, versions: ['1.0.0', '1.0.1'] }]);
+
+		expect(toVulnerability({ ...base, affected: [npm('a', { ranges: [{ type: 'GIT', events: [{ introduced: '0' }] }] })] })).toBeNull();
+		expect(toVulnerability({ ...base, affected: [npm('a', {})] })).toBeNull();
+	});
+
+	it('이름이 틀린 패키지만 빼고 나머지는 남긴다. 별칭은 CVE·GHSA만 중복 없이', () => {
+		const v = toVulnerability({
+			...base,
+			withdrawn: '2024-02-01T00:00:00Z',
+			aliases: ['CVE-2024-1', 'PYSEC-1', 'CVE-2024-1', 'GHSA-aaaa'],
+			affected: [npm('Bad Name', { versions: ['1.0.0'] }), npm('good', { versions: ['1.0.0'] })],
+		})!;
+
+		expect(v.ranges.map((r) => r.package)).toEqual(['good']);
+		expect(v.aliases).toEqual(['CVE-2024-1', 'GHSA-aaaa']);
+		expect(v.withdrawn).toEqual(new Date('2024-02-01T00:00:00Z'));
+		expect(v.published).toBeNull();
+	});
+});
