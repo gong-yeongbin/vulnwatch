@@ -20,19 +20,20 @@ jobs:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: "1234"
+          POSTGRES_DB: vulnwatch
         ports: ["5433:5432"]
         options: >-
-          --health-cmd "pg_isready -U postgres"
+          --health-cmd "pg_isready -U postgres -d vulnwatch"
           --health-interval 5s --health-timeout 5s --health-retries 10
       valkey:
-        image: valkey/valkey:9.1
+        image: valkey/valkey:9.1-alpine
         ports: ["6380:6379"]
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
 
     env:
-      DATABASE_URL: postgresql://vulnwatch:1234@localhost:5433/vulnwatch
+      DATABASE_URL: postgresql://postgres:1234@localhost:5433/vulnwatch
 
     steps:
       - uses: actions/checkout@v4
@@ -45,12 +46,6 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-
-      # vulnwatch role·database. 서비스 컨테이너는 checkout 전에 떠서 init 스크립트를 마운트할 수 없어 같은 SQL을 직접 실행한다
-      - name: vulnwatch database 생성
-        run: psql -h localhost -p 5433 -U postgres -v ON_ERROR_STOP=1 -f docker/postgres-init/01-vulnwatch.sql
-        env:
-          PGPASSWORD: "1234"
 
       # Prisma 클라이언트가 있어야 타입 검사·빌드가 된다
       - run: pnpm db:generate

@@ -5,13 +5,12 @@ vulnwatch(JS 의존성 보안 검사 서버와 Claude Code 훅용 CLI) 전용 �
 - `apps/server`: JS 의존성 보안 검사 서버(NestJS). 규칙은 `apps/server/CLAUDE.md`.
 - `apps/cli`: `vulnwatch` CLI(서버의 클라이언트, esbuild 단일 번들). 규칙은 `apps/cli/README.md`.
 - `packages/{eslint-config,typescript-config}`: 공유 설정.
-- `docker/postgres-init/`: 로컬 compose·CI의 postgres init SQL. 운영 DB에는 쓰지 않는다.
 - `.github/workflows/ci.yml`: PR마다 아래 완료 기준 + 서버 e2e.
 
 ## 문서
 
 계획은 루트 `munjigi-mcp-plan.pdf`. munjigi 레포에서 옮겨 온 문서라 옛 이름(munjigi, deps)을 쓴다.
-단계별 작업·테스트 리스트는 `docs/tasks/deps-mvp*.md`, 작업 기록은 `_workspace/`. 둘 다 로컬 전용이라 git에 올리지 않는다(`.gitignore`).
+단계별 작업·테스트 리스트는 `docs/tasks/deps-mvp*.md`, 작업 기록은 `_workspace/`. 계획 PDF와 함께 모두 로컬 전용이라 git에 올리지 않는다(`.gitignore`).
 
 ## 버전 동결
 

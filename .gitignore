@@ -27,6 +27,7 @@ apps/server/src/generated
 # 로컬 전용 문서 (git에 올리지 않는다)
 docs/tasks/
 _workspace/
+munjigi-mcp-plan.pdf
 
 # IntelliJ HTTP Client 비밀 값
 http-client.private.env.json

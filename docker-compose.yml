@@ -5,14 +5,13 @@ services:
     container_name: vulnwatch-postgres
     environment:
       POSTGRES_PASSWORD: "1234"
+      POSTGRES_DB: vulnwatch
     ports:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      # vulnwatch role·database 생성. 새 볼륨에서만 실행된다(docker/postgres-init/01-vulnwatch.sql 주석 참고)
-      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U vulnwatch -d vulnwatch"] # TCP로 확인해야 init 스크립트(유닉스 소켓만 여는 임시 서버) 도중에 healthy가 되지 않는다
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d vulnwatch"] # TCP로 확인해야 초기화(유닉스 소켓만 여는 임시 서버) 도중에 healthy가 되지 않는다
       interval: 3s
       timeout: 3s
       retries: 10

@@ -55,7 +55,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)과 `vulnwa
   OSV 설명문 같은 외부 텍스트는 넣지 않는다(프롬프트 인젝션 경로가 된다).
 - **Valkey 키는 모두 `vulnwatch:` 접두사.** 운영에서 다른 서비스와 같은 Valkey를 쓸 수 있어서다. 접두사 없는 키를 만들지 않고,
   `FLUSHDB`·`FLUSHALL`을 쓰지 않는다. 지울 때는 `vulnwatch:` 접두사로 SCAN해 지운다.
-- **DB는 vulnwatch 전용.** `DATABASE_URL`은 `vulnwatch` database(`vulnwatch` role)를 가리킨다.
+- **DB는 vulnwatch 전용.** `DATABASE_URL`은 `vulnwatch` database를 가리킨다(로컬·CI는 `postgres` 슈퍼유저로 접속).
   테스트는 `test/setup.ts`가 `DATABASE_URL`을 vulnwatch database로, `REDIS_URL`을 Valkey 1번으로 항상 덮어쓴다
   (로컬 개발 서버는 0번). 셸이나 CI job env에 다른 값이 있어도 테스트가 그쪽으로 가지 않게 하기 위해서다.
 - **Prisma 생성 클라이언트는 `src/generated/prisma`.** 생성 파일은 git·coverage·eslint에서 제외돼 있다. import는 `@/generated/prisma/client`.
@@ -77,14 +77,12 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)과 `vulnwa
 ## 로컬 DB
 
 - 루트 `pnpm docker:up`이 postgres 17(호스트 포트 5433)과 Valkey 9.1(호스트 포트 6380)을 띄운다. munjigi 레포의 compose(5432·6379)와 동시에 띄울 수 있게 포트를 나눴다.
-- `docker/postgres-init/01-vulnwatch.sql`이 `vulnwatch` role·database를 만든다. postgres 이미지는 이 스크립트를
-  **새 볼륨에서만** 실행한다. 바꿨으면 `pnpm docker:down`(볼륨 삭제) 후 `pnpm docker:up`.
+- compose의 `POSTGRES_DB`가 `vulnwatch` database를 만든다. postgres 이미지는 이 값을 **새 볼륨에서만** 적용한다.
+  바꿨으면 `pnpm docker:down`(볼륨 삭제) 후 `pnpm docker:up`.
 - `apps/server/.env`를 `.env.example`에서 만든다. `prisma.config.ts`는 `.env` 값으로 셸 값을 덮는다.
   셸에 다른 프로젝트의 `DATABASE_URL`이 남아 있어도 마이그레이션이 그쪽으로 가지 않게 하기 위해서다.
   `.env`가 없으면 셸 값을 쓴다(CI는 step env로 vulnwatch database를 준다).
 - 스크립트: `pnpm --filter vulnwatch-server run migrate`(마이그레이션 파일만 생성), `deploy`, `generate`. 루트 `pnpm db:deploy`·`db:generate`가 같은 것을 부른다.
-- `migrate`(migrate dev)는 shadow database를 만들어야 하는데 `vulnwatch` role에 CREATEDB가 없어 P3014로 실패한다.
-  첫 마이그레이션은 `prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script`로 만들었다.
 - OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter vulnwatch-server build && pnpm --filter vulnwatch-server import-osv`.
   그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분과 EPSS를 받는다(Valkey 락 `vulnwatch:lock:collect`).
 - `src/modules/collect/adapters/*.spec.ts` 중 통합 테스트는 로컬 vulnwatch database의 vulnerabilities·epss를 비우고 쓴다.
