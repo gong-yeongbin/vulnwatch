@@ -23,16 +23,18 @@ describe('훅 출력 (T99, T156)', () => {
 		expect(JSON.parse(findingsOutput('file-changed', [finding()])).hookSpecificOutput.hookEventName).toBe('FileChanged');
 	});
 
-	it('사용자 경고: 빈 줄(훅 이름 다음 줄에서 시작) + 머리줄 + 악성(빨강)·취약(노랑) 한 줄씩(취약은 수정 버전을 함께) 알린다', () => {
+	it('사용자 경고: 빈 줄(훅 이름 다음 줄에서 시작) + 머리줄(판정별 개수) + 악성(빨강)·취약(노랑) 한 줄씩(취약은 수정 버전을 함께) 알린다', () => {
 		const malicious = finding({ verdict: 'malicious', package: 'flatmap-stream', version: '0.0.1-security', id: 'MAL-2025-20690', severity: null, fixed: null });
 		expect(findingsMessage([malicious, finding(), finding({ version: null, id: null, severity: null, fixed: null })]).split('\n')).toEqual([
 			'',
-			'\u001b[1;31m⚠️  vulnwatch: 문제 있는 패키지 3개\u001b[0m',
-			'  \u001b[1;31m🚨 악성 flatmap-stream@0.0.1-security (MAL-2025-20690)\u001b[0m',
-			'  \u001b[1;33m🔸 취약 lodash@4.17.20 (GHSA-35jh-r3h4-6jhm, HIGH) — 4.17.21 이상으로 올리세요\u001b[0m',
-			'  \u001b[1;33m🔸 취약 lodash@모든 버전 — 수정 버전 없음\u001b[0m',
+			'\u001b[1;31m⚠️  vulnwatch: 1 malicious, 2 vulnerable\u001b[0m',
+			'  \u001b[1;31m🚨 Malicious flatmap-stream@0.0.1-security (MAL-2025-20690)\u001b[0m',
+			'  \u001b[1;33m🔸 Vulnerable lodash@4.17.20 (GHSA-35jh-r3h4-6jhm, HIGH) — fixed in 4.17.21\u001b[0m',
+			'  \u001b[1;33m🔸 Vulnerable lodash@all versions — no fix available\u001b[0m',
 		]);
-		expect(findingsMessage([finding({ verdict: 'malicious', version: null, id: null })])).toContain('🚨 악성 lodash@모든 버전\u001b[0m');
+		expect(findingsMessage([finding()])).toContain('⚠️  vulnwatch: 1 vulnerable\u001b[0m');
+		expect(findingsMessage([finding({ verdict: 'malicious' }), finding({ verdict: 'malicious', id: 'MAL-2' })])).toContain('⚠️  vulnwatch: 2 malicious\u001b[0m');
+		expect(findingsMessage([finding({ verdict: 'malicious', version: null, id: null })])).toContain('🚨 Malicious lodash@all versions\u001b[0m');
 		// 서버 값의 제어 문자는 지우고 색 코드는 남는다
 		expect(findingsMessage([finding({ id: 'GHSA-\u001b[2J\u0007x' })])).toContain('(GHSA-[2Jx, HIGH)');
 	});

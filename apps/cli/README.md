@@ -35,7 +35,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
     훅 설정은 세션을 시작할 때 읽혀 플러그인 설치·갱신 뒤 새 세션부터 감시한다.
   - 판정은 악성·취약 둘이다(서버는 OSV 데이터만 본다). 버전이 범위(`package.json`)면 서버는 모든 버전을 덮는 악성 신고만 본다(특정 버전만 감염된 신고는 설치 뒤 lock으로 잡는다).
   - Claude(`hookSpecificOutput.additionalContext`)에는 정해진 필드의 결과 줄(`scan`과 같은 형식)을, 사용자(`systemMessage`)에는 같은 필드로 만든 경고를 보낸다.
-    경고는 줄바꿈으로 시작해(Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄부터) 머리줄 "⚠️ vulnwatch: 문제 있는 패키지 N개" 뒤에 악성(빨강)·취약(노랑, 수정 버전 또는 "수정 버전 없음")을 한 줄씩 낸다(ANSI SGR, `systemMessage`가 평소 흐리게 보여서다). 건너뜀·로그인 안내(로그인 링크)는 사용자에게만.
+    경고는 줄바꿈으로 시작해(Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄부터) 영어로 머리줄(판정별 개수, 0건은 뺀다. 예: "⚠️ vulnwatch: 2 malicious, 1 vulnerable") 뒤에 악성(빨강, "🚨 Malicious")·취약(노랑, "🔸 Vulnerable", "fixed in <버전>" 또는 "no fix available")을 한 줄씩 낸다(ANSI SGR, `systemMessage`가 평소 흐리게 보여서다). 건너뜀·로그인 안내(로그인 링크)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 줄만 낸다. 서버가 정상 응답했을 때만 결과를 고친다.
   - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`, 지금 설치된 항목의 검사 결과(`findings`, 서버 응답과 같은 필드)만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
 

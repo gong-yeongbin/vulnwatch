@@ -40,13 +40,16 @@ const RESET = '\u001b[0m';
 export function findingsMessage(findings: Finding[]): string {
 	const lines = findings.map((f) => {
 		const [pkg, version, id, severity, fixed] = [f.package, f.version, f.id, f.severity, f.fixed].map((v) => (v === null ? null : clean(v)));
-		const name = `${pkg}@${version ?? '모든 버전'}`;
-		if (f.verdict === 'malicious') return `  ${RED}🚨 악성 ${name}${id ? ` (${id})` : ''}${RESET}`;
+		const name = `${pkg}@${version ?? 'all versions'}`;
+		if (f.verdict === 'malicious') return `  ${RED}🚨 Malicious ${name}${id ? ` (${id})` : ''}${RESET}`;
 		const detail = [id, severity].filter(Boolean).join(', ');
-		return `  ${YELLOW}🔸 취약 ${name}${detail ? ` (${detail})` : ''} — ${fixed ? `${fixed} 이상으로 올리세요` : '수정 버전 없음'}${RESET}`;
+		return `  ${YELLOW}🔸 Vulnerable ${name}${detail ? ` (${detail})` : ''} — ${fixed ? `fixed in ${fixed}` : 'no fix available'}${RESET}`;
 	});
+	// 머리줄은 판정별 개수(0건은 뺀다)
+	const malicious = findings.filter((f) => f.verdict === 'malicious').length;
+	const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(', ');
 	// 맨 앞 줄바꿈: Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄에서 경고가 시작되게
-	return ['', `${RED}⚠️  vulnwatch: 문제 있는 패키지 ${findings.length}개${RESET}`, ...lines].join('\n');
+	return ['', `${RED}⚠️  vulnwatch: ${counts}${RESET}`, ...lines].join('\n');
 }
 
 // 건너뜀·로그인 안내는 사용자에게만
