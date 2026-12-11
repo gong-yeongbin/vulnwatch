@@ -32,11 +32,12 @@ describe('FileChanged 훅 (T103, T104)', () => {
 	const env = () => ({ XDG_CACHE_HOME: cache });
 	// cwd는 다른 폴더여도 바뀐 파일의 폴더가 기준이다
 	const changed = (file_path: string, event = 'change') => runHookCommand('file-changed', { hook_event_name: 'FileChanged', cwd: other, file_path, event }, { home, cache });
-	const prompt = (cwd = project) => runHookCommand('user-prompt-submit', { hook_event_name: 'UserPromptSubmit', cwd, prompt: 'hi', session_id: 's1' }, { home, cache });
+	const prompt = (cwd = project, warn: Record<string, string> = {}) =>
+		runHookCommand('user-prompt-submit', { hook_event_name: 'UserPromptSubmit', cwd, prompt: 'hi', session_id: 's1' }, { home, cache, env: warn });
 	const setChecked = async (dir: string, checked: string[]) => {
 		const path = await cachePath(dir, env(), home);
 		const current = await loadCache(path);
-		await saveCache(path, { checked: new Set(checked), findings: current?.findings ?? [] });
+		await saveCache(path, { checked: new Set(checked), findings: current?.findings ?? [], shown: current?.shown ?? new Set() });
 	};
 	// 캐시의 결과. 비교는 Claude에 넘기는 줄 형식으로
 	const pending = async (dir: string) => (await loadCache(await cachePath(dir, env(), home)))?.findings.map(formatFinding);
@@ -98,6 +99,36 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		expect(context((await prompt()).json)).toEqual([LINE]);
 	});
 
+	it('VULNWATCH_WARN_*=once면 그 판정은 한 번만 보이고, 지웠다가 다시 설치하면 다시 보인다. 모르는 값은 always', async () => {
+		const path = await cachePath(project, env(), home);
+		const lock = join(project, 'package-lock.json');
+		const evil = { verdict: 'malicious' as const, package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null };
+		await writeFile(lock, lockText({ lodash: '4.17.20', evil: '1.0.0' }));
+		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set() });
+		const MAL = 'malicious evil@1.0.0 MAL-1';
+
+		// 취약만 once: 첫 프롬프트는 둘 다, 다음부터 악성만
+		const vulnOnce = { VULNWATCH_WARN_VULNERABLE: 'once' };
+		expect(context((await prompt(project, vulnOnce)).json)).toEqual([`${MAL}\n${LINE}`]);
+		expect(context((await prompt(project, vulnOnce)).json)).toEqual([MAL]);
+		// 악성도 once: 악성은 아직 보이지 않은 것으로 남아 있어 한 번 더, 그 뒤 출력 없음
+		const bothOnce = { VULNWATCH_WARN_MALICIOUS: 'once', VULNWATCH_WARN_VULNERABLE: 'once' };
+		expect(context((await prompt(project, bothOnce)).json)).toEqual([MAL]);
+		expect((await prompt(project, bothOnce)).out).toEqual([]);
+		// 기본·모르는 값은 always
+		expect(context((await prompt()).json)).toEqual([`${MAL}\n${LINE}`]);
+		expect(context((await prompt(project, { VULNWATCH_WARN_MALICIOUS: 'never', VULNWATCH_WARN_VULNERABLE: 'ONCE' })).json)).toEqual([`${MAL}\n${LINE}`]);
+
+		// lodash를 지우면 shown에서도 빠지고, 다시 설치하면 once여도 다시 보인다
+		await writeFile(lock, lockText({ evil: '1.0.0' }));
+		await changed(lock);
+		expect([...((await loadCache(path))?.shown ?? [])]).toEqual([JSON.stringify(['malicious', 'evil', '1.0.0', 'MAL-1'])]);
+		await writeFile(lock, lockText({ lodash: '4.17.20', evil: '1.0.0' }));
+		await changed(lock);
+		expect(context((await prompt(project, bothOnce)).json)).toEqual([LINE]);
+		expect((await prompt(project, bothOnce)).out).toEqual([]);
+	});
+
 	it('세션 시작 검사는 결과를 내지 않고 캐시에 새로 쓴다. 프롬프트가 보인다', async () => {
 		const lock = join(project, 'package-lock.json');
 		await writeFile(lock, lockText({ lodash: '4.17.20' }));
@@ -109,10 +140,10 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		const path = await cachePath(project, env(), home);
 		const bad = { verdict: 'vulnerable' as const, package: 'x', version: '1.0.0', id: 'GHSA-\u202ey\u0007', severity: null, fixed: null };
 		const evil = { ...bad, verdict: 'malicious' as const, package: 'evil', id: 'MAL-1' };
-		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: 'Bad_Name' }, evil] });
+		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: 'Bad_Name' }, evil], shown: new Set() });
 		expect(context((await prompt()).json)).toEqual(['malicious evil@1.0.0 MAL-1\nvulnerable x@1.0.0 GHSA-y']);
 
-		await saveCache(path, { checked: new Set(), findings: [{ ...bad, package: 'Bad_Name' }] });
+		await saveCache(path, { checked: new Set(), findings: [{ ...bad, package: 'Bad_Name' }], shown: new Set() });
 		expect((await prompt()).out).toEqual([]);
 	});
 

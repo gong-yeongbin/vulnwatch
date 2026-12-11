@@ -82,6 +82,12 @@ Node 24 이상이 필요하다. 검사를 실행하는 `vulnwatch` CLI는 플러
 
 문제 있는 패키지가 설치되어 있는 동안에는 프롬프트마다 경고한다(지우거나 수정 버전으로 올리면 사라진다). 서버가 응답하지 않으면 검사를 건너뛰고 작업은 그대로 진행된다.
 
+경고를 한 번만 보려면 Claude Code 설정(`~/.claude/settings.json` 또는 프로젝트의 `.claude/settings.json`)의 `env`에 판정별로 `once`를 넣는다. 기본은 `always`(프롬프트마다)다. `once`여도 지웠다가 다시 설치하면 다시 알린다.
+
+```json
+{ "env": { "VULNWATCH_WARN_MALICIOUS": "always", "VULNWATCH_WARN_VULNERABLE": "once" } }
+```
+
 ### 4. 상태 확인·직접 검사
 
 - `/vulnwatch:status`: 서버 주소, 로그인 계정, 토큰 만료 시각을 보여 준다.

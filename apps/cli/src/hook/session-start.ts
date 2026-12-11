@@ -8,7 +8,7 @@ import type { PackageRef } from '../name';
 import { checkOrNotify, type HookContext } from './check';
 import { clean } from '../cli/output';
 import { status } from '../cli/status';
-import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, validFindings } from './output';
+import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, validFindings } from './output';
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
@@ -22,12 +22,24 @@ async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
 export async function syncToLock(cache: Cache, dir: string, lockPackages: PackageRef[]): Promise<void> {
 	cache.checked = new Set([...lockPackages, ...(await packageJsonRefs(dir))].map(refKey));
 	cache.findings = cache.findings.filter((f) => cache.checked.has(`${f.package}@${f.version ?? ''}`));
+	pruneShown(cache);
 }
 
 // 결과를 더한다. 서버 응답처럼 이름 규칙에 어긋난 항목·중복은 버린다
 export function addFindings(cache: Cache, findings: Finding[]): void {
 	cache.findings = validFindings([...cache.findings, ...findings]);
+	pruneShown(cache);
 }
+
+// shown에서 이제 findings에 없는 키를 지운다(지웠다가 다시 설치하면 once여도 다시 보인다)
+function pruneShown(cache: Cache): void {
+	const current = new Set(cache.findings.map(findingKey));
+	cache.shown = new Set([...cache.shown].filter((key) => current.has(key)));
+}
+
+// 판정별 반복 방식. VULNWATCH_WARN_MALICIOUS·VULNWATCH_WARN_VULNERABLE이 once면 한 번만, 그 밖(없음·모르는 값)은 프롬프트마다
+export const warnOnce = (env: HookContext['env'], verdict: Finding['verdict']): boolean =>
+	env[verdict === 'malicious' ? 'VULNWATCH_WARN_MALICIOUS' : 'VULNWATCH_WARN_VULNERABLE'] === 'once';
 
 // SessionStart: cwd의 lock 전체를 매번 검사해 findings를 새로 쓴다. 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
 // 건너뜀·로그인 안내만 낸다(연동 직후 UserPromptSubmit이 대신 부를 때도 같다)
@@ -82,10 +94,20 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 type Server = NonNullable<HookContext['server']>;
 
 // 캐시의 findings를 악성 먼저 보인다. 캐시 파일에서 읽으므로 이름 규칙·중복을 다시 거른다. 보였으면 true
+// once로 설정한 판정은 아직 보이지 않은 결과만 내고 shown에 남긴다
 async function showFindings(dir: string, ctx: HookContext): Promise<boolean> {
-	const cache = await loadCache(await cachePath(dir, ctx.env, ctx.home));
-	const shown = validFindings(cache?.findings ?? []).sort((a, b) => Number(b.verdict === 'malicious') - Number(a.verdict === 'malicious'));
+	const path = await cachePath(dir, ctx.env, ctx.home);
+	const cache = await loadCache(path);
+	if (!cache) return false;
+	const shown = validFindings(cache.findings)
+		.filter((f) => !warnOnce(ctx.env, f.verdict) || !cache.shown.has(findingKey(f)))
+		.sort((a, b) => Number(b.verdict === 'malicious') - Number(a.verdict === 'malicious'));
 	if (shown.length === 0) return false;
+	const once = shown.filter((f) => warnOnce(ctx.env, f.verdict));
+	if (once.length > 0) {
+		for (const f of once) cache.shown.add(findingKey(f));
+		await saveCache(path, cache);
+	}
 	ctx.out(findingsOutput('user-prompt-submit', shown));
 	return true;
 }
