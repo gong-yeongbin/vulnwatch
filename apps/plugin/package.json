@@ -3,7 +3,7 @@
 	"version": "0.0.1",
 	"private": true,
 	"description": "vulnwatch Claude Code 플러그인: 훅이 동봉한 CLI 번들(bin/vulnwatch.js, 빌드 때 apps/cli에서 복사)을 부른다",
-	"license": "UNLICENSED",
+	"license": "MIT",
 	"type": "module",
 	"scripts": {
 		"build": "node -e \"require('node:fs').cpSync('../cli/dist/vulnwatch.js', 'bin/vulnwatch.js')\""

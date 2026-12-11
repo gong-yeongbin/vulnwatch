@@ -83,3 +83,16 @@ Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그
 
 서버로는 **패키지 이름과 버전만** 보낸다. 소스 코드, 파일 경로, 프로젝트 이름은 보내지 않는다.
 서버가 응답하지 않거나 로그인하지 않았으면 검사를 건너뛰고, 작업은 그대로 진행된다.
+
+## 데이터 출처
+
+[OSV](https://osv.dev)의 npm 데이터를 쓴다.
+
+| ID | 출처 | 라이선스 |
+|---|---|---|
+| `GHSA-…` | [GitHub Advisory Database](https://github.com/github/advisory-database) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `MAL-…` | [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) | [Apache-2.0](https://github.com/ossf/malicious-packages/blob/main/LICENSE) |
+
+## 라이선스
+
+[MIT](LICENSE)

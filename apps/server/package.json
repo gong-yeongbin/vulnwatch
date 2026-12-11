@@ -2,7 +2,7 @@
 	"name": "vulnwatch-server",
 	"version": "0.0.1",
 	"private": true,
-	"license": "UNLICENSED",
+	"license": "MIT",
 	"scripts": {
 		"build": "nest build && tsc-alias -p tsconfig.build.json",
 		"start": "nest start",
