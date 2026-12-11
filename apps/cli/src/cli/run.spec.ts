@@ -124,7 +124,7 @@ describe('run', () => {
 		const dir = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-run-'));
 		const withArg = io();
 		expect(await run(['scan', dir], withArg.value)).toBe(0);
-		expect(withArg.out).toEqual([`package-lock.json을 읽지 못해 ${SKIPPED_MESSAGE}`]);
+		expect(withArg.out).toEqual([`lock 파일이 없어 ${SKIPPED_MESSAGE}`]);
 
 		const inCwd = io({}, dir);
 		expect(await run(['scan'], inCwd.value)).toBe(0);

@@ -22,19 +22,27 @@ const VALUE_FLAGS: Record<string, Set<string>> = {
 const SEPARATOR = Symbol('separator');
 type Token = string | typeof SEPARATOR;
 
-// lock을 바꿀 수 있는 npm 명령(install 줄임말들, ci, update). 이름이 있든 없든 참이다(PostToolUse가 설치 뒤 lock을 본다)
-const NPM_LOCK_COMMANDS = new Set([...SUBCOMMANDS.npm!, 'ci', 'update']);
+// lock을 바꿀 수 있는 명령(설치·추가·업데이트). 이름이 있든 없든 참이다(PostToolUse가 설치 뒤 lock을 본다)
+const LOCK_COMMANDS: Record<string, Set<string>> = {
+	npm: new Set([...SUBCOMMANDS.npm!, 'ci', 'update']),
+	pnpm: new Set(['add', 'install', 'i', 'update', 'up', 'upgrade']),
+	yarn: new Set(['add', 'install', 'upgrade', 'up']),
+	bun: new Set(['add', 'a', 'install', 'i', 'update']),
+};
+// 하위 명령 없는 yarn은 install이다. 명령 맨 앞의 yarn만 보고(echo yarn 같은 인자는 빼고), 버전·도움말 출력도 뺀다
+const YARN_INFO_FLAGS = new Set(['--version', '-v', '--help', '-h']);
 
-export function isNpmInstallCommand(command: string): boolean {
+export function isLockCommand(command: string): boolean {
 	return split(tokenize(command)).some((tokens) => {
-		const at = tokens.indexOf('npm');
+		const at = tokens.findIndex((token) => Object.hasOwn(LOCK_COMMANDS, token));
 		if (at === -1) return false;
+		const manager = tokens[at]!;
 		for (let i = at + 1; i < tokens.length; i++) {
 			const token = tokens[i]!;
-			if (!token.startsWith('-')) return NPM_LOCK_COMMANDS.has(token);
-			if (VALUE_FLAGS.npm!.has(token)) i++;
+			if (!token.startsWith('-')) return LOCK_COMMANDS[manager]!.has(token);
+			if (VALUE_FLAGS[manager]!.has(token)) i++;
 		}
-		return false;
+		return manager === 'yarn' && at === 0 && !tokens.slice(at + 1).some((token) => YARN_INFO_FLAGS.has(token));
 	});
 }
 

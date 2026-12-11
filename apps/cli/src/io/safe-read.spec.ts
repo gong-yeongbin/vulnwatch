@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_LOCK_BYTES, readLimited, safeJsonParse } from './safe-read';
+import { MAX_LOCK_BYTES, readLimited, safeJsonParse, safeYamlParse } from './safe-read';
 
 describe('readLimited', () => {
 	let dir: string;
@@ -39,5 +39,29 @@ describe('safeJsonParse', () => {
 	it('깨진 JSON은 undefined', () => {
 		expect(safeJsonParse('{')).toBeUndefined();
 		expect(safeJsonParse('')).toBeUndefined();
+	});
+});
+
+describe('safeYamlParse (T131)', () => {
+	it('__proto__·constructor·prototype 키를 버리고 나머지는 문자열로 남긴다', () => {
+		const parsed = safeYamlParse('__proto__: {polluted: yes}\na:\n  __proto__:\n    polluted: yes\n  constructor: x\n  prototype: y\n  b: 1.10\n') as Record<string, Record<string, unknown>>;
+
+		expect(Object.hasOwn(parsed, '__proto__')).toBe(false);
+		expect(Object.hasOwn(parsed.a!, '__proto__')).toBe(false);
+		expect(Object.hasOwn(parsed.a!, 'constructor')).toBe(false);
+		expect(Object.hasOwn(parsed.a!, 'prototype')).toBe(false);
+		expect(parsed).toEqual({ a: { b: '1.10' } });
+		expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+	});
+
+	it('커스텀 태그는 경고 없이 문자열, 별칭 폭발·문법 오류·중복 키는 undefined', () => {
+		const warn = vi.spyOn(process, 'emitWarning');
+		expect(safeYamlParse('f: !!js/function "function () {}"')).toEqual({ f: 'function () {}' });
+		expect(warn).not.toHaveBeenCalled();
+		warn.mockRestore();
+		const laughs = ['a: &a [x, x, x, x, x, x, x, x, x]'];
+		for (const name of 'bcdefghij') laughs.push(`${name}: &${name} [${Array(9).fill(`*${String.fromCharCode(name.charCodeAt(0) - 1)}`).join(', ')}]`);
+		expect(safeYamlParse(laughs.join('\n'))).toBeUndefined();
+		for (const broken of ['a: [', 'a: 1\na: 2', 'a: b: c']) expect(safeYamlParse(broken)).toBeUndefined();
 	});
 });

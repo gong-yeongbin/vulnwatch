@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
+import { BUNDLE_BANNER } from './fixtures';
 
 // package.json build 스크립트와 같은 설정으로 번들해 본다(dist 없이도 pnpm test가 돌게 임시 폴더에)
 describe('단일 파일 번들 (T47)', () => {
@@ -16,7 +17,7 @@ describe('단일 파일 번들 (T47)', () => {
 			target: 'node20',
 			format: 'esm',
 			outfile: join(outdir, 'vulnwatch.js'),
-			banner: { js: '#!/usr/bin/env node' },
+			banner: { js: BUNDLE_BANNER },
 			logLevel: 'silent',
 		});
 	});

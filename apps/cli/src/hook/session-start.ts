@@ -1,27 +1,11 @@
-import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cachePath, emptyCache, loadCache, saveCache } from '../cache';
 import { readLimited, safeJsonParse } from '../io/safe-read';
-import { parseNpmLock } from '../lock/npm';
+import { readLockFile, refKey } from '../lock';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
 import { checkOrNotify, type HookContext } from './check';
 import { findingKey, findingsOutput, skippedOutput, unreported } from './output';
-
-export const refKey = (ref: PackageRef): string => `${ref.name}@${ref.version ?? ''}`;
-
-// missing: lock 파일이 없다(출력 없음), unreadable: 있는데 읽지 못했다(깨짐·크기 초과, 건너뜀 한 줄)
-export type LockRead = { status: 'ok'; packages: PackageRef[] } | { status: 'missing' } | { status: 'unreadable' };
-
-// readLimited는 없음과 크기 초과를 둘 다 null로 주므로 없음은 따로 본다(scan의 동작은 그대로 둔다)
-export async function readLockFile(dir: string): Promise<LockRead> {
-	const path = join(dir, 'package-lock.json');
-	const text = await readLimited(path);
-	if (text === null) return (await stat(path).catch(() => null)) ? { status: 'unreadable' } : { status: 'missing' };
-	const lock = parseNpmLock(text);
-	if (!lock.ok) return { status: 'unreadable' };
-	return { status: 'ok', packages: [...new Map(lock.packages.map((p) => [refKey(p), p])).values()] };
-}
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {

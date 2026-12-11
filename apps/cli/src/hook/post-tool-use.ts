@@ -1,10 +1,10 @@
 import { cachePath, emptyCache, loadCache, saveCache } from '../cache';
 import { readLimited } from '../io/safe-read';
+import { readLockFile, refKey } from '../lock';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
 import { checkOrNotify, type HookContext } from './check';
 import { findingKey, findingsOutput, skippedOutput, unreported } from './output';
-import { readLockFile, refKey } from './session-start';
 
 // PostToolUse(Edit/Write package.json): 그 파일이 있는 폴더의 캐시 (a)에 없는 이름@범위(새로 추가되거나 범위가 바뀐 것)만 검사한다.
 // 수정 중인 파일이 깨졌으면 조용히 넘어간다(다음 수정·SessionStart가 다시 본다)
@@ -15,7 +15,7 @@ export async function postPackageJson(dir: string, file: string, ctx: HookContex
 	await checkChanged(dir, parsed.packages, ctx);
 }
 
-// PostToolUse(Bash npm 설치·업데이트 뒤): cwd lock에서 캐시 (a)에 없는 이름@버전만 검사한다.
+// PostToolUse(Bash 설치·업데이트 뒤): cwd lock에서 캐시 (a)에 없는 이름@버전만 검사한다.
 // lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄. 명령 안의 cd는 따라가지 않는다(다음 SessionStart가 잡는다)
 export async function postInstall(dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);

@@ -1,5 +1,5 @@
 import * as childProcess from 'node:child_process';
-import { isNpmInstallCommand, parseInstallCommand } from './install';
+import { isLockCommand, parseInstallCommand } from './install';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn(), spawnSync: vi.fn(), exec: vi.fn(), execSync: vi.fn(), execFile: vi.fn(), execFileSync: vi.fn(), fork: vi.fn() }));
 
@@ -54,12 +54,36 @@ describe('parseInstallCommand', () => {
 	});
 });
 
-describe('isNpmInstallCommand (T104)', () => {
-	it.each(['npm install', 'npm i lodash', 'npm add lodash', 'npm ci', 'npm update', 'npm --prefix app i', 'cd app && npm i c', 'npm -D install x'])('%s는 lock을 바꾸는 npm 명령이다', (command) => {
-		expect(isNpmInstallCommand(command)).toBe(true);
+describe('isLockCommand (T104, 작업 89a)', () => {
+	it.each([
+		'npm install',
+		'npm i lodash',
+		'npm add lodash',
+		'npm ci',
+		'npm update',
+		'npm --prefix app i',
+		'cd app && npm i c',
+		'npm -D install x',
+		'pnpm add x',
+		'pnpm install',
+		'pnpm i',
+		'pnpm --filter app add x',
+		'pnpm up',
+		'yarn',
+		'yarn add x',
+		'yarn install --frozen-lockfile',
+		'yarn --cwd app add x',
+		'yarn up x',
+		'bun add x',
+		'bun a x',
+		'bun install',
+		'bun i',
+		'bun update',
+	])('%s는 lock을 바꾸는 명령이다', (command) => {
+		expect(isLockCommand(command)).toBe(true);
 	});
 
-	it.each(['ls', 'npm run build', 'npm test', 'pnpm add x', 'yarn add x', 'echo npm', 'npm', 'npm --prefix'])('%s는 아니다', (command) => {
-		expect(isNpmInstallCommand(command)).toBe(false);
+	it.each(['ls', 'npm run build', 'npm test', 'echo npm', 'npm', 'npm --prefix', 'pnpm run build', 'pnpm', 'yarn test', 'yarn --version', 'yarn -h', 'echo yarn', 'bun run dev', 'bun x', 'bun', 'toString'])('%s는 아니다', (command) => {
+		expect(isLockCommand(command)).toBe(false);
 	});
 });

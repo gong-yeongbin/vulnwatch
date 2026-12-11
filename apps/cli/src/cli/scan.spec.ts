@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { fixturePath } from '../../test/fixtures';
+import { fixturePath, PROJECTS } from '../../test/fixtures';
 import { formatFinding } from './output';
 import { type Auth, scan, SKIPPED_MESSAGE } from './scan';
 
@@ -13,12 +13,13 @@ const auth: Auth = { accessToken: () => Promise.resolve({ kind: 'ok', token: 't'
 
 describe('scan', () => {
 	let project: string;
-	let respond: (packages: { name: string; version: string }[]) => Response = (packages) =>
+	const vulnerableLodash = (packages: { name: string; version: string }[]): Response =>
 		HttpResponse.json({
 			results: packages
 				.filter((p) => p.name === 'lodash' && p.version === '4.17.20')
 				.map(() => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: 0.02 })),
 		});
+	let respond = vulnerableLodash;
 	const sent: { name: string; version: string }[][] = [];
 	const server = setupServer(
 		http.post(`${SERVER}/api/check`, async ({ request }) => {
@@ -63,9 +64,25 @@ describe('scan', () => {
 		expect(await run(project)).toEqual({ code: 0, lines: [SKIPPED_MESSAGE] });
 	});
 
+	it('npm·pnpm·yarn(classic, berry)·bun 샘플의 출력과 보낸 이름·버전이 같다 (T134)', async () => {
+		respond = vulnerableLodash;
+		const results: { lines: string[]; sent: string[] }[] = [];
+		for (const [name, lock] of Object.entries(PROJECTS)) {
+			const dir = await mkdtemp(join(tmpdir(), `vulnwatch-cli-${name}-`));
+			await cp(fixturePath('projects', name, 'package.json.txt'), join(dir, 'package.json'));
+			await cp(fixturePath('projects', name, `${lock}.txt`), join(dir, lock));
+			const { lines } = await run(dir);
+			results.push({ lines, sent: sent.flat().map((p) => `${p.name}@${p.version}`).sort() });
+			sent.length = 0;
+			await rm(dir, { recursive: true, force: true });
+		}
+		expect(results[0]!.lines).toEqual(['vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21']);
+		for (const result of results) expect(result).toEqual(results[0]);
+	});
+
 	it('lock이 없거나 깨졌으면 건너뛴다는 한 줄', async () => {
 		const empty = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-empty-'));
-		expect((await run(empty)).lines).toEqual([`package-lock.json을 읽지 못해 ${SKIPPED_MESSAGE}`]);
+		expect((await run(empty)).lines).toEqual([`lock 파일이 없어 ${SKIPPED_MESSAGE}`]);
 		await writeFile(join(empty, 'package-lock.json'), '{');
 		expect((await run(empty)).lines).toEqual([`package-lock.json을 읽지 못해 ${SKIPPED_MESSAGE}`]);
 		await rm(empty, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute } from 'node:path';
-import { isNpmInstallCommand, parseInstallCommand } from '../command/install';
+import { isLockCommand, parseInstallCommand } from '../command/install';
 import { safeJsonParse } from '../io/safe-read';
 import type { PackageRef } from '../name';
 import type { HookContext } from './check';
@@ -62,7 +62,7 @@ export function targetOf(event: HookEvent, input: HookInput): HookTarget | null 
 	if ((input.tool_name === 'Edit' || input.tool_name === 'Write') && file !== null && isAbsolute(file) && basename(file) === 'package.json') {
 		return { kind: 'package-json', dir: dirname(file), file };
 	}
-	if (input.tool_name === 'Bash' && command !== null && isNpmInstallCommand(command)) return { kind: 'post-install', dir: input.cwd };
+	if (input.tool_name === 'Bash' && command !== null && isLockCommand(command)) return { kind: 'post-install', dir: input.cwd };
 	return null;
 }
 

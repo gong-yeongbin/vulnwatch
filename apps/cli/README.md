@@ -6,8 +6,10 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 
 ## 명령
 
-- `vulnwatch scan [폴더]`: 폴더(기본 현재 폴더)의 `package-lock.json`(v1·v2·v3)에서 이름·버전만 뽑아 서버에 검사를 맡긴다.
-  문제 있는 패키지만 한 줄씩 출력하고, lock을 읽지 못하거나 서버가 응답하지 않으면 건너뛴다는 한 줄을 낸다. 종료 코드는 0이다.
+- `vulnwatch scan [폴더]`: 폴더(기본 현재 폴더)의 lock에서 이름·버전만 뽑아 서버에 검사를 맡긴다.
+  lock은 `package-lock.json`(v1·v2·v3), `pnpm-lock.yaml`(v6·v7·v9), `yarn.lock`(classic·berry), `bun.lock`이다(`src/lock/`). 바이너리 `bun.lockb`는 지원하지 않아 읽지 못함으로 건너뛴다.
+  lock이 여럿이면 package.json `packageManager`가 가리키는 매니저의 것, 없으면 npm → pnpm → yarn → bun 순서로 고른다.
+  문제 있는 패키지만 한 줄씩 출력하고, lock이 없거나 읽지 못하거나 서버가 응답하지 않으면 건너뛴다는 한 줄을 낸다. 종료 코드는 0이다.
 - `vulnwatch login`: Device Flow로 로그인한다. 주소와 코드를 출력하고, 브라우저에서 Google 로그인 → 승인할 때까지 폴링한다(`slow_down`이면 간격 +5초).
   거부·만료면 안내를 내고 종료 코드 1.
 - `vulnwatch status`: 서버 주소, 계정, 액세스 토큰 만료 시각, 저장 위치를 낸다(토큰 원문은 내지 않는다). 로그인하지 않았으면 종료 코드 1.
@@ -15,9 +17,9 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   재발급은 `~/.config/vulnwatch/refresh.lock` 파일 잠금 안에서 한다(키체인을 써도 같은 위치, 15초보다 오래된 잠금은 지운다). 다른 프로세스가 재발급 중이면 최대 8초 기다리고, 넘으면 건너뛴다.
 - `vulnwatch hook <session-start|pre-tool-use|post-tool-use>`: Claude Code 훅(`apps/plugin/hooks/hooks.json`)이 부른다. 훅 입력 JSON을 stdin으로 받는다.
   종료 코드는 언제나 0이고(PreToolUse의 2는 차단이라 쓰지 않는다), 한 번에 8초 안에 끝낸다(넘으면 건너뜀). 재발급 잠금 대기도 이 8초 안에서 한다.
-  - SessionStart(`startup|resume`): `cwd`의 `package-lock.json` 전체를 검사한다. lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
+  - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사한다. lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
   - PreToolUse(Bash 설치 명령): 확인된 악성이면 매번 차단(`permissionDecision: deny`). 존재하지 않음·의심은 경고만, 취약은 내지 않는다(설치 뒤 PostToolUse가 알린다).
-  - PostToolUse: Edit·Write한 `package.json`(그 파일의 폴더 기준) 또는 npm `install`·`i`·`add`·`ci`·`update` 뒤 `cwd` lock에서 지난번과 달라진 항목만 검사한다. 명령 안의 `cd`는 따라가지 않는다.
+  - PostToolUse: Edit·Write한 `package.json`(그 파일의 폴더 기준) 또는 lock을 바꾸는 명령(npm `install`·`i`·`add`·`ci`·`update`, pnpm `add`·`install`·`i`·`update`·`up`·`upgrade`, yarn(하위 명령 없음)·`add`·`install`·`up`·`upgrade`, bun `add`·`a`·`install`·`i`·`update`) 뒤 `cwd` lock에서 지난번과 달라진 항목만 검사한다. 명령 안의 `cd`는 따라가지 않는다.
   - 결과 줄은 Claude(`hookSpecificOutput.additionalContext`)와 사용자(`systemMessage`)에게 같이 보낸다. 건너뜀·로그인 안내(`node "<CLI 경로>" login`)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 번만 알린다(악성 차단은 매번). 서버가 정상 응답했을 때만 캐시를 고친다.
   - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`와 알린 결과 키만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
@@ -32,7 +34,9 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 ## 규칙
 
 - 서버로는 패키지 이름·버전만 보낸다(경로·파일 내용 금지). 프로젝트 식별은 `src/project-id.ts`의 해시만 쓰고 서버로 보내지 않는다(훅 캐시 파일 이름에만).
-- 파싱 중 아무것도 실행하지 않는다. lock은 50MB 이하만 읽고, JSON의 `__proto__`·`constructor`·`prototype` 키는 버린다.
+- 파싱 중 아무것도 실행하지 않는다. lock은 50MB 이하만 읽고, JSON·YAML의 `__proto__`·`constructor`·`prototype` 키는 버린다.
+  YAML(`pnpm-lock.yaml`, yarn berry)은 `yaml` 패키지를 failsafe 스키마(값은 모두 문자열, 태그 실행 없음)·별칭 100개 제한으로 읽는다(`src/io/safe-read.ts`).
+- `yaml`은 CommonJS라 번들 banner의 `createRequire`가 필요하다(build 스크립트, `test/fixtures/index.ts`의 `BUNDLE_BANNER`와 같게 유지).
 - 이름 규칙(`src/name.ts`)은 서버 `apps/server/src/common/npm/npm-name.ts`와 같아야 한다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
 - 서버 요청은 5초 제한, 200개씩. 실패하면 검사를 건너뛴다(fail-open).
 - 토큰은 서버 주소별로 저장한다. macOS는 키체인(`security`, 서비스 `vulnwatch`). 토큰은 base64로 감싸 `security -i`의 stdin으로 넘긴다(명령 인자는 `ps`에 보인다).

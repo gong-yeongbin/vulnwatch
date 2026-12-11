@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readdir, rm, truncate, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
+import { fixturePath, PROJECTS } from '../../test/fixtures';
 import { lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
@@ -148,6 +149,21 @@ describe('PostToolUse 훅 (T103, T104)', () => {
 		await writeFile(join(project, 'app', 'package-lock.json'), lockText({ c: '1.0.0' }));
 		expect((await bash('cd app && npm i c')).out).toEqual([]);
 		expect(sent).toEqual([]);
+	});
+
+	it.each([
+		['pnpm', 'pnpm add lodash@4.17.20'],
+		['yarn-classic', 'yarn'],
+		['yarn-berry', 'yarn add lodash@4.17.20'],
+		['bun', 'bun add lodash@4.17.20'],
+	] as const)('%s 프로젝트에서 %s 뒤 그 매니저의 lock을 본다 (작업 89a)', async (name, command) => {
+		const dir = join(project, name);
+		await mkdir(dir);
+		await cp(fixturePath('projects', name, `${PROJECTS[name]}.txt`), join(dir, PROJECTS[name]));
+		await setChecked(dir, []);
+
+		expect((await post(dir, 'Bash', { command })).code).toBe(0);
+		expect(sentRefs()).toEqual(expect.arrayContaining(['lodash@4.17.20', 'lodash@4.17.21', '@types/node@20.11.0']));
 	});
 
 	it('서버 장애면 건너뜀 한 줄이고 (a)를 고치지 않는다', async () => {

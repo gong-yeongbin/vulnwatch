@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
+import { BUNDLE_BANNER } from './fixtures';
 import { lockText } from './hook-harness';
 
 // 실제 프로세스: 연결은 받지만 응답하지 않는 서버에도 9초 안에 끝나고 건너뜀 한 줄만 낸다 (T98 프로세스)
@@ -23,6 +24,7 @@ describe('훅 프로세스 fail-open (T98)', () => {
 			target: 'node20',
 			format: 'esm',
 			outfile: join(dir, 'vulnwatch.mjs'),
+			banner: { js: BUNDLE_BANNER },
 			logLevel: 'silent',
 		});
 		server = createServer((request) => received.push(request.url ?? '')); // 응답하지 않는다

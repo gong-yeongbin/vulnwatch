@@ -15,7 +15,7 @@
 		"node": ">=20"
 	},
 	"scripts": {
-		"build": "esbuild src/main.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/vulnwatch.js --banner:js=\"#!/usr/bin/env node\"",
+		"build": "esbuild src/main.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/vulnwatch.js --banner:js=\"#!/usr/bin/env node\nimport { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
 		"lint": "eslint \"{src,test}/**/*.ts\" --fix",
 		"check-types": "tsc --noEmit",
 		"test": "vitest run --coverage",
@@ -30,6 +30,7 @@
 		"eslint": "^10.6.0",
 		"msw": "^2.15.0",
 		"typescript": "6.0.3",
-		"vitest": "4.1.11"
+		"vitest": "4.1.11",
+		"yaml": "2.9.1"
 	}
 }
