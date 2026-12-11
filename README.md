@@ -1,28 +1,25 @@
 # vulnwatch
 
 Claude Code가 코드를 쓰는 동안 JS 의존성의 악성·취약 패키지를 자동으로 잡는 Claude Code 플러그인과 검사 서버다.
-Claude가 패키지 설치 명령(`npm install`, `pnpm add`, `yarn add`, `bun add`)을 실행하기 전에 확인된 악성 패키지를 막고, 존재하지 않거나 의심스러운 패키지는 경고하고, 설치 뒤 취약한 버전을 알린다.
+Claude가 패키지 설치 명령(`npm install`, `pnpm add`, `yarn add`, `bun add`)을 실행하기 전에 확인된 악성 패키지를 막고, 설치 뒤 취약한 버전을 알린다.
 
 ## 동작
 
 ```
 Claude Code ── 플러그인 훅 ── vulnwatch CLI ──HTTPS──> 검사 서버 ── PostgreSQL(OSV 취약점·악성 데이터)
-                                                         └─ npm registry(존재·생성일·다운로드 수)
 ```
 
 | 훅 | 언제 | 하는 일 |
 |---|---|---|
 | SessionStart | 세션 시작·재개 | 프로젝트 lock 전체를 검사해 문제를 알린다 |
 | UserPromptSubmit | 프롬프트 입력 | 로그인 전이면 로그인 링크를 안내하고, 승인 뒤 첫 검사를 한다. `/vulnwatch:login`·`/vulnwatch:status`를 처리한다 |
-| PreToolUse | Claude가 이름을 지정한 설치 명령을 실행하기 전 | 확인된 악성이면 실행을 막는다. 존재하지 않음·의심은 경고한다 |
-| PostToolUse | lock을 바꾸는 명령 뒤, `package.json` 수정 뒤 | 바뀐 패키지만 검사해 알린다 |
+| PreToolUse | Claude가 이름을 지정한 설치 명령을 실행하기 전 | 확인된 악성이면 실행을 막는다 |
+| PostToolUse | lock을 바꾸는 명령 뒤, `package.json` 수정 뒤 | 바뀐 패키지만 검사해 알린다(`package.json`은 버전이 범위라 악성만) |
 
-판정은 네 가지이고 이 순서로 보여 준다.
+판정은 두 가지이고 이 순서로 보여 준다. 모두 서버에 적재한 OSV 데이터만 본다(npm registry는 조회하지 않는다).
 
-- **악성**: OSV의 악성 패키지 신고(`MAL-`)에 있다.
-- **존재하지 않음**: npm registry에 없는 이름이다. AI가 지어낸 이름일 수 있다.
-- **의심**: 만든 지 30일 이내이고 주간 다운로드가 1000 미만이다.
-- **취약**: 설치한 버전이 OSV 취약점의 영향 범위에 든다. 심각도 순으로 보여 주고 수정 버전을 함께 알린다.
+- **악성**: OSV의 악성 패키지 신고(`MAL-`)에 있는 이름이다. 버전과 상관없이 판정한다.
+- **취약**: 설치한 버전(정확한 버전)이 OSV 취약점의 영향 범위에 든다. 심각도 순으로 보여 주고 수정 버전을 함께 알린다.
 
 지키는 것:
 
@@ -77,8 +74,8 @@ vulnwatch에 연결하려면 브라우저에서 https://<서버>/device?user_cod
 
 - **세션을 열면** 프로젝트 lock 파일 전체를 검사해 문제가 있는 패키지를 알려 준다.
 - **Claude가 패키지를 설치하려 하면** 이름을 먼저 검사한다. 확인된 악성 패키지면 설치 명령이 실행되지 않고, Claude에게 이유가 전달된다.
-  존재하지 않거나 의심스러운 패키지면 경고만 하고 설치는 진행된다.
-- **설치 뒤나 `package.json`을 고친 뒤에는** 새로 들어온 패키지의 취약점을 알려 주고, 수정 버전이 있으면 함께 알려 준다.
+- **설치 뒤에는** lock 파일에 새로 들어온 패키지의 취약점을 알려 주고, 수정 버전이 있으면 함께 알려 준다.
+- **`package.json`을 고친 뒤에는** 새로 넣은 패키지가 악성인지 본다(취약점은 설치 뒤 lock으로 본다).
 
 이미 알린 문제는 다시 알리지 않는다. 서버가 응답하지 않으면 검사를 건너뛰고 작업은 그대로 진행된다.
 
@@ -112,4 +109,3 @@ pnpm --filter vulnwatch-server test:e2e
 ## 데이터 출처
 
 - [OSV](https://osv.dev) npm 취약점·악성 패키지 데이터(덤프 파일과 변경분)
-- [npm registry](https://registry.npmjs.org) 버전 목록·생성일, [npm downloads API](https://api.npmjs.org) 주간 다운로드

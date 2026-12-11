@@ -18,11 +18,9 @@ describe('sortFindings', () => {
 		expect(input[0]?.id).toBe('none');
 	});
 
-	it('악성 → 존재하지 않음 → 의심 → 취약. 같은 조건이면 패키지·id 순', () => {
+	it('악성 → 취약. 같은 조건이면 패키지·id 순', () => {
 		const input = [
 			f('v', { severity: 'CRITICAL' }),
-			f(null, { verdict: 'suspicious', package: 'b' }),
-			f(null, { verdict: 'not_found', package: 'a' }),
 			f('m', { verdict: 'malicious' }),
 			f('b-same', { severity: 'HIGH', package: 'b' }),
 			f('a-same', { severity: 'HIGH', package: 'a' }),
@@ -31,8 +29,6 @@ describe('sortFindings', () => {
 
 		expect(sortFindings(input).map((x) => `${x.verdict}:${x.id}`)).toEqual([
 			'malicious:m',
-			'not_found:null',
-			'suspicious:null',
 			'vulnerable:v',
 			'vulnerable:a-same',
 			'vulnerable:b-same',

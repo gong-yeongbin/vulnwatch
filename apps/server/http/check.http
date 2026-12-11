@@ -1,6 +1,6 @@
 ### 패키지 검사 (액세스 토큰 필요, 사용자당 분당 120회, 요청당 200개까지)
 # 토큰은 oauth.http의 기기 코드 흐름으로 받는다. 없거나 틀리면 401 + WWW-Authenticate
-# version이 없으면 registry의 latest, 범위(^4.17.0)면 맞는 최신으로 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
+# OSV 데이터만 본다. 정확한 version이면 취약점까지, 없거나 범위(^4.17.0)면 악성만 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
 POST {{baseUrl}}/api/check
 Content-Type: application/json
 Authorization: Bearer {{accessToken}}
@@ -9,7 +9,7 @@ Authorization: Bearer {{accessToken}}
 	"packages": [
 		{ "name": "lodash", "version": "4.17.20" },
 		{ "name": "lodash", "version": "4.17.21" },
-		{ "name": "vulnwatch-nonexistent-3f9c2a7e" }
+		{ "name": "lodash" }
 	]
 }
 

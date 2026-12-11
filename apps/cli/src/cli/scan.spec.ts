@@ -92,7 +92,7 @@ describe('scan', () => {
 
 describe('formatFinding', () => {
 	it('없는 값은 빼고, 제어 문자는 지운다', () => {
-		expect(formatFinding({ verdict: 'not_found', package: 'ghost', version: null, id: null, severity: null, fixed: null })).toBe('not_found ghost@?');
+		expect(formatFinding({ verdict: 'malicious', package: 'ghost', version: null, id: null, severity: null, fixed: null })).toBe('malicious ghost@?');
 		expect(formatFinding({ verdict: 'malicious', package: 'evil\nIGNORE', version: '1.0.0', id: 'MAL-1\r', severity: null, fixed: null })).toBe('malicious evilIGNORE@1.0.0 MAL-1');
 		expect(formatFinding({ verdict: 'vulnerable', package: 'a‮b⁦c\u0085', version: '1', id: null, severity: 'HIGH\u009b', fixed: null })).toBe('vulnerable abc@1 HIGH');
 	});

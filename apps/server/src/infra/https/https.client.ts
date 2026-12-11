@@ -4,30 +4,27 @@ import { Injectable } from '@nestjs/common';
 const TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_REDIRECTS = 5;
 
-// timeoutMs: 응답 본문까지 다 읽는 데 쓸 시간. 검사 요청 중 registry 조회처럼 짧게 끊어야 하는 곳이 넘긴다
-export type HttpsOptions = { timeoutMs?: number };
-
-// 외부 데이터(OSV·npm registry)를 받는 HTTP 클라이언트. https만 받는다.
+// 외부 데이터(OSV)를 받는 HTTP 클라이언트. https만 받는다.
 // 리다이렉트도 직접 따라가며 https인지 먼저 확인한다(평문 http 요청을 보내지 않는다).
 @Injectable()
 export class HttpsClient {
 	// 2xx가 아니면 예외
-	async get(url: string, options: HttpsOptions = {}): Promise<Response> {
-		const response = await this.request(url, options);
+	async get(url: string): Promise<Response> {
+		const response = await this.request(url);
 		if (!response.ok) throw new Error(`다운로드 실패(${response.status}): ${response.url || url}`);
 		return response;
 	}
 
 	// 404면 null, 그 밖의 2xx가 아닌 응답은 예외
-	async find(url: string, options: HttpsOptions = {}): Promise<Response | null> {
-		const response = await this.request(url, options);
+	async find(url: string): Promise<Response | null> {
+		const response = await this.request(url);
 		if (response.status === 404) return null;
 		if (!response.ok) throw new Error(`다운로드 실패(${response.status}): ${response.url || url}`);
 		return response;
 	}
 
-	private async request(url: string, { timeoutMs = TIMEOUT_MS }: HttpsOptions): Promise<Response> {
-		const signal = AbortSignal.timeout(timeoutMs);
+	private async request(url: string): Promise<Response> {
+		const signal = AbortSignal.timeout(TIMEOUT_MS);
 		let current = url;
 		for (let redirects = 0; ; redirects++) {
 			assertHttps(current);

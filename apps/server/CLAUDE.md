@@ -89,5 +89,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - 스크립트: `pnpm --filter vulnwatch-server run migrate`(마이그레이션 파일만 생성), `deploy`, `generate`. 루트 `pnpm db:deploy`·`db:generate`가 같은 것을 부른다.
 - OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter vulnwatch-server build && pnpm --filter vulnwatch-server import-osv`.
   그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분을 받는다(Valkey 락 `vulnwatch:lock:collect`).
-- EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → 존재하지 않음 → 의심 → 취약이고, 취약끼리는 GHSA 심각도 순(`check/domain/finding.ts`).
+- EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → 취약이고, 취약끼리는 GHSA 심각도 순(`check/domain/finding.ts`).
+- npm registry는 조회하지 않는다(2026-12-11 결정). 검사는 OSV 데이터(DB)만 본다. 판정은 악성(이름만)·취약(정확한 버전만) 둘이고,
+  "존재하지 않음"·"의심"(registry·다운로드 API)은 뺐다. registry 조회가 검사 시간 대부분을 차지했고(lock 전체 수 초~십수 초, 다운로드 API 429), 부가 판정이라서다.
 - 통합·e2e 테스트는 `vulnwatch_test` database의 테이블(vulnerabilities 등)을 비우고 쓴다. 개발 database(`vulnwatch`)의 적재 데이터는 그대로다.

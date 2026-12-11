@@ -8,7 +8,7 @@ export const CHUNK_SIZE = 200;
 
 // 서버 검사 결과 한 건. 서버가 정한 필드만 받는다
 export type Finding = {
-	verdict: 'malicious' | 'not_found' | 'suspicious' | 'vulnerable';
+	verdict: 'malicious' | 'vulnerable';
 	package: string;
 	version: string | null;
 	id: string | null;
@@ -52,7 +52,7 @@ export async function checkPackages(packages: PackageRef[], serverUrl: string, a
 	return { status: 'ok', findings };
 }
 
-const VERDICTS = new Set(['malicious', 'not_found', 'suspicious', 'vulnerable']);
+const VERDICTS = new Set(['malicious', 'vulnerable']);
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 function toFindings(body: unknown): Finding[] | null {

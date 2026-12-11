@@ -74,7 +74,7 @@ export function targetOf(event: HookEvent, input: HookInput): HookTarget | null 
 export async function handleTarget(target: HookTarget, ctx: HookContext): Promise<void> {
 	if (target.kind === 'session-start') await sessionStart(target.dir, ctx);
 	else if (target.kind === 'prompt') await userPromptSubmit(target.dir, target.prompt, target.sessionId, ctx);
-	else if (target.kind === 'pre-install') await preToolUse(target.dir, target.packages, ctx);
+	else if (target.kind === 'pre-install') await preToolUse(target.packages, ctx);
 	else if (target.kind === 'package-json') await postPackageJson(target.dir, target.file, ctx);
 	else await postInstall(target.dir, ctx);
 }

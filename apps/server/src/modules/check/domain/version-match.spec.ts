@@ -1,4 +1,4 @@
-import { type AffectedRange, isAffected, resolveVersion } from './version-match';
+import { type AffectedRange, isAffected } from './version-match';
 
 const range = (r: Partial<AffectedRange>): AffectedRange => ({ introduced: null, fixed: null, last_affected: null, versions: [], ...r });
 
@@ -37,25 +37,5 @@ describe('isAffected', () => {
 		expect(isAffected('1.0.0', range({ introduced: '0', fixed: 'garbage' }))).toBe(false);
 		expect(isAffected('1.0.0', range({ introduced: '0', last_affected: 'garbage' }))).toBe(false);
 		expect(isAffected('1.0.0', range({}))).toBe(false);
-	});
-});
-
-describe('resolveVersion', () => {
-	const registry = { versions: ['4.17.19', '4.17.20', '4.17.21', '5.0.0-beta.1'], latest: '4.17.21' };
-
-	it('정확한 버전은 그대로, 없으면 latest, 범위면 맞는 최신', () => {
-		expect(resolveVersion('4.17.20', null)).toBe('4.17.20');
-		expect(resolveVersion(undefined, registry)).toBe('4.17.21');
-		expect(resolveVersion('', registry)).toBe('4.17.21');
-		expect(resolveVersion('~4.17.19', registry)).toBe('4.17.21');
-		expect(resolveVersion('<4.17.21', registry)).toBe('4.17.20');
-	});
-
-	it('정할 수 없으면 null', () => {
-		expect(resolveVersion(undefined, null)).toBeNull();
-		expect(resolveVersion(undefined, { versions: [], latest: null })).toBeNull();
-		expect(resolveVersion('^4.17.0', null)).toBeNull();
-		expect(resolveVersion('^9.0.0', registry)).toBeNull();
-		expect(resolveVersion('next', registry)).toBeNull();
 	});
 });

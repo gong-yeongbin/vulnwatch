@@ -8,8 +8,6 @@ import { runHookCommand, SERVER } from '../../test/hook-harness';
 type Sent = { name: string; version?: string };
 const RESULTS: Record<string, object> = {
 	'vulnwatch-test-malicious': { verdict: 'malicious', package: 'vulnwatch-test-malicious', version: null, id: 'MAL-TEST-0001', severity: null, fixed: null },
-	'ghost-pkg-x': { verdict: 'not_found', package: 'ghost-pkg-x', version: null, id: null, severity: null, fixed: null },
-	'new-pkg-x': { verdict: 'suspicious', package: 'new-pkg-x', version: '1.0.0', id: null, severity: null, fixed: null },
 	lodash: { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' },
 };
 
@@ -54,15 +52,8 @@ describe('PreToolUse 훅 (T101, T102)', () => {
 		expect(bodies).toEqual([{ packages: [{ name: 'vulnwatch-test-malicious' }] }, { packages: [{ name: 'vulnwatch-test-malicious' }] }]);
 	});
 
-	it('존재하지 않음·의심은 처음 한 번만 경고(차단 아님), 취약은 내지 않는다 (T102)', async () => {
-		for (const [name, line] of [
-			['ghost-pkg-x', 'not_found ghost-pkg-x@?'],
-			['new-pkg-x', 'suspicious new-pkg-x@1.0.0'],
-		] as const) {
-			const first = await pre(`npm i ${name}`);
-			expect(first.json).toEqual([{ systemMessage: line, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: line } }]);
-			expect((await pre(`npm i ${name}`)).out).toEqual([]);
-		}
+	it('취약·결과 없음은 아무것도 내지 않는다(설치 뒤 PostToolUse가 알린다) (T102)', async () => {
+		expect((await pre('npm i some-unknown-pkg')).out).toEqual([]);
 		bodies.length = 0;
 		const vulnerable = await pre('npm i lodash@4.17.20');
 		expect(vulnerable.out).toEqual([]);

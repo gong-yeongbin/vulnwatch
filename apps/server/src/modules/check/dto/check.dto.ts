@@ -11,7 +11,7 @@ export class PackageDto {
 	@MaxLength(1000)
 	name: string;
 
-	// 정확한 버전 또는 범위(^4.17.0). 없으면 registry의 latest
+	// 정확한 버전이면 취약점까지 본다. 없거나 범위(^4.17.0)면 악성만 본다
 	@IsOptional()
 	@IsString()
 	@MaxLength(256)
