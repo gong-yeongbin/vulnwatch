@@ -1,4 +1,3 @@
-import { gzipSync } from 'node:zlib';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { http, HttpResponse } from 'msw';
@@ -6,28 +5,23 @@ import { setupServer } from 'msw/node';
 import { arrayBufferOf, osvFixture, readFixture } from '../../../../test/fixtures';
 import { HttpsClient } from '@/infra/https/https.client';
 import { PrismaService } from '@/infra/prisma/prisma.service';
-import { EpssCollectService } from '../epss-collect.service';
 import { OsvImportService } from '../osv-import.service';
 import { OsvUpdateService } from '../osv-update.service';
-import { EPSS_URL, EpssDownloadSource } from './epss-download.source';
 import { OSV_BASE_URL, OsvStorageSource } from './osv-storage.source';
-import { PrismaEpssRepository } from './prisma-epss.repository';
 import { OSV_CURSOR, PrismaVulnerabilityRepository } from './prisma-vulnerability.repository';
 
 // 실제 vulnwatch database와 실제 adapter로 수집 전체를 본다. 외부 요청은 msw가 fixture로 응답한다
-// (`pnpm docker:up && pnpm db:deploy` 선행). vulnerabilities·epss 테이블을 비우고 쓰므로 이 두 테이블은 이 파일만 건드린다
+// (`pnpm docker:up && pnpm db:deploy` 선행). vulnerabilities 테이블을 비우고 쓰므로 이 테이블은 이 파일만 건드린다
 describe('수집 (통합)', () => {
 	const prisma = new PrismaService(new ConfigService({ DATABASE_URL: process.env.DATABASE_URL }));
 	const https = new HttpsClient();
 	const vulnerabilities = new PrismaVulnerabilityRepository(prisma);
 	const osvSource = new OsvStorageSource(https);
-	const epssRepository = new PrismaEpssRepository(prisma);
 
 	let dump = 'all.zip';
 	let modified = '';
 	let failingRecord: string | null = null;
 	let missingRecord: string | null = null;
-	let epssCsv = '';
 	const server = setupServer(
 		http.get(`${OSV_BASE_URL}/all.zip`, () => HttpResponse.arrayBuffer(arrayBufferOf(readFixture('osv', dump)))),
 		http.get(`${OSV_BASE_URL}/modified_id.csv`, () => HttpResponse.text(modified)),
@@ -36,7 +30,6 @@ describe('수집 (통합)', () => {
 			if (id === missingRecord) return new HttpResponse(null, { status: 404 });
 			return id === failingRecord ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(osvFixture(id) as object);
 		}),
-		http.get(EPSS_URL, () => HttpResponse.arrayBuffer(arrayBufferOf(gzipSync(epssCsv)))),
 	);
 
 	const snapshot = async () => ({
@@ -51,7 +44,6 @@ describe('수집 (통합)', () => {
 		vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 		await prisma.vulnerabilities.deleteMany();
 		await prisma.collect_state.deleteMany({ where: { name: OSV_CURSOR } });
-		await prisma.epss.deleteMany();
 	});
 
 	afterAll(async () => {
@@ -125,38 +117,6 @@ describe('수집 (통합)', () => {
 			expect(await prisma.affected_ranges.count({ where: { vulnerability_id: 'GHSA-p6mc-m468-83gw' } })).toBe(0);
 			expect(after.cursor).toEqual(new Date('2026-12-06T00:00:00Z'));
 			missingRecord = null;
-		});
-	});
-
-	describe('EPSS', () => {
-		const csv = (rows: string[], header = 'cve,epss,percentile') => ['#model_version:v2026.06.15,score_date:2026-12-09T12:00:20Z', header, ...rows].join('\n');
-		const collect = () => new EpssCollectService(new EpssDownloadSource(https), epssRepository).collect();
-		const rows = () => prisma.epss.findMany({ orderBy: { cve: 'asc' } });
-
-		it('새 CSV로 전체를 교체한다. 이전에만 있던 CVE는 없어진다 (T27)', async () => {
-			await prisma.epss.createMany({
-				data: [
-					{ cve: 'CVE-2000-0001', score: 0.3, percentile: 0.3, score_date: new Date('2026-12-08') },
-					{ cve: 'CVE-2020-8203', score: 0.1, percentile: 0.1, score_date: new Date('2026-12-08') },
-				],
-			});
-			epssCsv = csv(['CVE-2020-8203,0.5,0.9', 'CVE-2021-0001,0.2,0.4']);
-
-			expect(await collect()).toEqual({ replaced: 2 });
-			expect(await rows()).toEqual([
-				{ cve: 'CVE-2020-8203', score: 0.5, percentile: 0.9, score_date: new Date('2026-12-09') },
-				{ cve: 'CVE-2021-0001', score: 0.2, percentile: 0.4, score_date: new Date('2026-12-09') },
-			]);
-		});
-
-		it('헤더가 다르거나, 점수가 0~1 밖이거나, 크게 줄어든 CSV는 반영하지 않는다 (T28)', async () => {
-			const before = await rows();
-
-			for (const broken of [csv(['CVE-2020-8203,0.5,0.9', 'CVE-2021-0001,0.2,0.4'], 'cve,score,percentile'), csv(['CVE-2020-8203,1.5,0.9', 'CVE-2021-0001,0.2,0.4']), csv(['CVE-2020-8203,0.5,0.9'])]) {
-				epssCsv = broken;
-				await expect(collect()).rejects.toThrow();
-				expect(await rows()).toEqual(before);
-			}
 		});
 	});
 });

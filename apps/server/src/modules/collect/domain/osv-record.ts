@@ -35,7 +35,7 @@ const record = z.object({
 	database_specific: z.object({ severity: z.string().optional() }).optional(),
 });
 
-// 별칭 중 CVE·GHSA만 둔다. CVE로 EPSS를 찾는다
+// 별칭 중 CVE·GHSA만 둔다. CVE·GHSA 어느 쪽으로도 상세를 찾는다
 const ALIAS = /^(CVE|GHSA)-/;
 
 // OSV SEMVER 이벤트를 (introduced, fixed | last_affected) 한 쌍씩 편다. 닫히지 않은 introduced는 끝이 열린 범위다

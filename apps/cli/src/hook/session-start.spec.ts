@@ -8,7 +8,7 @@ import { CLI_PATH, lockText, readCacheFile, runHookCommand, SERVER } from '../..
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 
 type Sent = { name: string; version?: string };
-const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21', epss: null });
+const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21' });
 const LINE_1 = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
 const LINE_2 = 'vulnerable lodash@4.17.20 GHSA-test-0002 HIGH fixed=4.17.21';
 

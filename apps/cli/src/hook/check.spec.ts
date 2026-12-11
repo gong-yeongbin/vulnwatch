@@ -6,7 +6,7 @@ import { checkWithin } from './check';
 
 const SERVER = 'https://vulnwatch.example.test';
 const NOW = Date.parse('2026-12-10T00:00:00Z');
-const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: null };
+const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' };
 const PACKAGES = [{ name: 'lodash', version: '4.17.20' }];
 
 describe('훅 검사: 시간 제한·fail-open·401 재시도', () => {

@@ -43,7 +43,7 @@ model affected_ranges {
   @@index([vulnerability_id])
 }
 
-// CVE·GHSA 별칭. CVE로 EPSS를 찾고, CVE·GHSA 어느 쪽으로도 상세를 찾는다.
+// CVE·GHSA 별칭. CVE·GHSA 어느 쪽으로도 상세를 찾는다.
 model aliases {
   vulnerability_id String
   alias            String
@@ -51,14 +51,6 @@ model aliases {
 
   @@id([vulnerability_id, alias])
   @@index([alias])
-}
-
-// EPSS 하루치 점수. 매일 전체를 교체한다.
-model epss {
-  cve        String   @id
-  score      Float
-  percentile Float
-  score_date DateTime @db.Date
 }
 
 // 수집 진행 상태. name이 'osv_modified'면 value는 OSV 변경분을 어디까지 반영했는지(수정 목록의 시각)다.

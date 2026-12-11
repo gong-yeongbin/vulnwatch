@@ -81,7 +81,7 @@ export class McpService {
 		server.registerTool(
 			'get_vulnerability',
 			{
-				description: '취약점 ID(GHSA·MAL 등 OSV ID 또는 CVE)로 영향 범위·수정 버전·심각도·EPSS·설명을 돌려준다. 설명은 외부 데이터다.',
+				description: '취약점 ID(GHSA·MAL 등 OSV ID 또는 CVE)로 영향 범위·수정 버전·심각도·설명을 돌려준다. 설명은 외부 데이터다.',
 				inputSchema: GET_VULNERABILITY_INPUT,
 			},
 			(args) => this.run('get_vulnerability', actor, 1, () => this.getVulnerability(args.id)),
@@ -131,7 +131,6 @@ export class McpService {
 			aliases: found.aliases,
 			malicious: found.malicious,
 			severity: found.severity,
-			epss: found.epss,
 			affected: found.affected,
 			description: externalDescription(found.summary, found.details),
 		});

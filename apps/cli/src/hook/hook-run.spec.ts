@@ -9,7 +9,7 @@ import { MemoryStore } from '../../test/memory-store';
 import { projectId } from '../project-id';
 
 const REMOTE = 'git@github.com:secret-org/secret-repo.git';
-const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: null };
+const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' };
 const LINE = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
 
 // run(['hook', ...]) 전체 경로에서 서버로 가는 요청을 본다

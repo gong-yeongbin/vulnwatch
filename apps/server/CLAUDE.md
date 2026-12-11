@@ -69,7 +69,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)과 `vulnwa
 - 도구 입력 스키마는 느슨하게 두고 상한·형식은 핸들러 안에서 검사한다. 위반은 JSON-RPC 오류가 아니라 도구 오류(`isError: true`, 한국어 한 줄).
 - 모든 도구의 `content`는 text 한 항목(안내 문구 또는 `structuredContent`의 JSON 문자열)이고 `structuredContent`는 고정 필드다.
   - `check_packages`: `{ results, message }`. `results`는 검사 API와 같은 `Finding` 목록·순서, 비면 `message: "문제 없음"`, 아니면 null.
-  - `get_vulnerability`: 찾으면 `{ found: true, id, aliases, malicious, severity, epss, affected, description }`, 없거나 철회면 `{ found: false, message: "찾을 수 없음" }`(도구 오류 아님).
+  - `get_vulnerability`: 찾으면 `{ found: true, id, aliases, malicious, severity, affected, description }`, 없거나 철회면 `{ found: false, message: "찾을 수 없음" }`(도구 오류 아님).
   - `suggest_fix`: `{ status, package, current, suggested, major_change, vulnerabilities, message }`. status·message는 `remove` "제거 권장", `already_safe` "이미 안전함",
     `no_safe_version` "안전한 버전 없음", `upgrade` `"<suggested>로 올리세요"`(메이저가 바뀌면 끝에 `" (메이저 변경)"`).
 - **MCP 설명은 반드시 외부 데이터로 감싼다.** OSV summary·details는 `domain/external-text.ts`로 제어·방향 제어 문자를 지우고 `<`·`>`를 이스케이프해 2000 코드 포인트로 자른 뒤
@@ -100,6 +100,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅·MCP)과 `vulnwa
   `.env`가 없으면 셸 값을 쓴다(CI는 step env로 vulnwatch database를 준다).
 - 스크립트: `pnpm --filter vulnwatch-server run migrate`(마이그레이션 파일만 생성), `deploy`, `generate`. 루트 `pnpm db:deploy`·`db:generate`가 같은 것을 부른다.
 - OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter vulnwatch-server build && pnpm --filter vulnwatch-server import-osv`.
-  그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분과 EPSS를 받는다(Valkey 락 `vulnwatch:lock:collect`).
-- `src/modules/collect/adapters/*.spec.ts` 중 통합 테스트는 로컬 vulnwatch database의 vulnerabilities·epss를 비우고 쓴다.
+  그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분을 받는다(Valkey 락 `vulnwatch:lock:collect`).
+- EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → 존재하지 않음 → 의심 → 취약이고, 취약끼리는 GHSA 심각도 순(`check/domain/finding.ts`).
+- `src/modules/collect/adapters/*.spec.ts` 중 통합 테스트는 로컬 vulnwatch database의 vulnerabilities를 비우고 쓴다.
   `pnpm test` 뒤에는 실데이터가 fixture로 바뀌어 있다.

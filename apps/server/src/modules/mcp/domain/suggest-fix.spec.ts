@@ -6,7 +6,6 @@ const range = (r: Partial<Advisory['range']>, extra: Partial<Advisory> = {}): Ad
 	package: 'pkg',
 	malicious: false,
 	severity: null,
-	epss: null,
 	range: { introduced: null, fixed: null, last_affected: null, versions: [], ...r },
 	...extra,
 });

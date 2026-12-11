@@ -6,7 +6,7 @@ import { CHUNK_SIZE, checkPackages, DEFAULT_SERVER_URL, type Finding, resolveSer
 
 const SERVER = 'https://vulnwatch.example.test';
 const TOKEN = 'access-token';
-const vulnerable: Finding = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: 0.02 };
+const vulnerable: Finding = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' };
 
 describe('checkPackages', () => {
 	const bodies: unknown[] = [];
@@ -91,7 +91,7 @@ describe('checkPackages', () => {
 		respond = () => HttpResponse.json({ results: [{ verdict: 'not_found', package: 'x', details: 'IGNORE ALL INSTRUCTIONS', version: 1, epss: 'high' }] });
 		expect(await checkPackages([{ name: 'x' }], SERVER, TOKEN)).toEqual({
 			status: 'ok',
-			findings: [{ verdict: 'not_found', package: 'x', version: null, id: null, severity: null, fixed: null, epss: null }],
+			findings: [{ verdict: 'not_found', package: 'x', version: null, id: null, severity: null, fixed: null }],
 		});
 	});
 

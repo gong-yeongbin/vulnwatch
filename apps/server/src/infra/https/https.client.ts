@@ -7,7 +7,7 @@ const MAX_REDIRECTS = 5;
 // timeoutMs: 응답 본문까지 다 읽는 데 쓸 시간. 검사 요청 중 registry 조회처럼 짧게 끊어야 하는 곳이 넘긴다
 export type HttpsOptions = { timeoutMs?: number };
 
-// 외부 데이터(OSV·EPSS·npm registry)를 받는 HTTP 클라이언트. https만 받는다.
+// 외부 데이터(OSV·npm registry)를 받는 HTTP 클라이언트. https만 받는다.
 // 리다이렉트도 직접 따라가며 https인지 먼저 확인한다(평문 http 요청을 보내지 않는다).
 @Injectable()
 export class HttpsClient {

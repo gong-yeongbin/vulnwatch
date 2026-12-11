@@ -3,8 +3,8 @@ import type { Finding } from './finding';
 import { registrySignal } from './registry-signal';
 import { type AffectedRange, isAffected, resolveVersion } from './version-match';
 
-// 패키지 이름으로 찾은 취약점의 영향 범위 한 행. epss는 CVE 별칭의 EPSS 점수(여럿이면 가장 높은 것)
-export type Advisory = { id: string; package: string; malicious: boolean; severity: string | null; epss: number | null; range: AffectedRange };
+// 패키지 이름으로 찾은 취약점의 영향 범위 한 행
+export type Advisory = { id: string; package: string; malicious: boolean; severity: string | null; range: AffectedRange };
 
 export type PackageRequest = { name: string; version?: string };
 
@@ -15,7 +15,6 @@ const finding = (verdict: Finding['verdict'], name: string, version: string | nu
 	id: advisory?.id ?? null,
 	severity: advisory?.severity ?? null,
 	fixed: verdict === 'vulnerable' ? (advisory?.range.fixed ?? null) : null,
-	epss: advisory?.epss ?? null,
 });
 
 // 패키지 하나를 판정한다. 악성이면 버전과 상관없이 악성만 낸다(registry에서 지워진 악성 패키지도 있어서 registry보다 먼저 본다).

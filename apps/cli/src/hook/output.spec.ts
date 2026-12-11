@@ -9,7 +9,6 @@ const finding = (extra: Partial<Finding> = {}): Finding => ({
 	id: 'GHSA-35jh-r3h4-6jhm',
 	severity: 'HIGH',
 	fixed: '4.17.21',
-	epss: 0.5,
 	...extra,
 });
 const LINE = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';

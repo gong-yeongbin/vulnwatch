@@ -2,17 +2,15 @@ import { Logger } from '@nestjs/common';
 import { ScheduleModule, SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import { COLLECT_CRON, COLLECT_JOB, CollectScheduler } from './collect.scheduler';
-import { EpssCollectService } from './epss-collect.service';
 import { OsvUpdateService } from './osv-update.service';
 import { COLLECT_LOCK, type CollectLock } from './ports/collect.lock';
 
 const lockThatRuns: CollectLock = { runExclusive: async (task) => (await task(), true) };
 
-function setup(lock: CollectLock, osv: () => Promise<unknown>, epss: () => Promise<unknown>) {
+function setup(lock: CollectLock, osv: () => Promise<unknown>) {
 	const update = vi.fn(osv);
-	const collect = vi.fn(epss);
-	const scheduler = new CollectScheduler(lock, { update } as unknown as OsvUpdateService, { collect } as unknown as EpssCollectService);
-	return { scheduler, update, collect };
+	const scheduler = new CollectScheduler(lock, { update } as unknown as OsvUpdateService);
+	return { scheduler, update };
 }
 
 describe('CollectScheduler', () => {
@@ -23,40 +21,29 @@ describe('CollectScheduler', () => {
 	});
 	afterEach(() => vi.restoreAllMocks());
 
-	it('락을 잡고 OSV 변경분 → EPSS 순서로 수집한다', async () => {
-		const order: string[] = [];
-		const { scheduler } = setup(
-			lockThatRuns,
-			() => Promise.resolve(order.push('osv')),
-			() => Promise.resolve(order.push('epss')),
-		);
+	it('락을 잡고 OSV 변경분을 수집한다', async () => {
+		const { scheduler, update } = setup(lockThatRuns, () => Promise.resolve());
 
 		await scheduler.runDaily();
-		expect(order).toEqual(['osv', 'epss']);
+		expect(update).toHaveBeenCalledOnce();
 	});
 
-	it('OSV가 실패해도 EPSS는 돌고, 예외를 밖으로 던지지 않는다(서버는 계속 산다)', async () => {
-		const { scheduler, collect } = setup(
-			lockThatRuns,
-			() => Promise.reject(new Error('다운로드 실패(500)')),
-			() => Promise.resolve(),
-		);
+	it('OSV가 실패해도 예외를 밖으로 던지지 않는다(서버는 계속 산다)', async () => {
+		const { scheduler } = setup(lockThatRuns, () => Promise.reject(new Error('다운로드 실패(500)')));
 
 		await expect(scheduler.runDaily()).resolves.toBeUndefined();
-		expect(collect).toHaveBeenCalledOnce();
 		expect(errors).toHaveBeenCalledWith('OSV 변경분 수집 실패: 다운로드 실패(500)');
 	});
 
 	it('다른 서버가 락을 잡고 있으면 아무것도 하지 않는다', async () => {
-		const { scheduler, update, collect } = setup({ runExclusive: () => Promise.resolve(false) }, vi.fn(), vi.fn());
+		const { scheduler, update } = setup({ runExclusive: () => Promise.resolve(false) }, vi.fn());
 
 		await scheduler.runDaily();
 		expect(update).not.toHaveBeenCalled();
-		expect(collect).not.toHaveBeenCalled();
 	});
 
 	it('락을 잡다 실패해도(Valkey 오류) 예외를 던지지 않는다', async () => {
-		const { scheduler } = setup({ runExclusive: () => Promise.reject(new Error('Connection is closed.')) }, vi.fn(), vi.fn());
+		const { scheduler } = setup({ runExclusive: () => Promise.reject(new Error('Connection is closed.')) }, vi.fn());
 
 		await expect(scheduler.runDaily()).resolves.toBeUndefined();
 		expect(errors).toHaveBeenCalledWith('수집 실패: Connection is closed.');
@@ -69,7 +56,6 @@ describe('CollectScheduler', () => {
 				CollectScheduler,
 				{ provide: COLLECT_LOCK, useValue: lockThatRuns },
 				{ provide: OsvUpdateService, useValue: {} },
-				{ provide: EpssCollectService, useValue: {} },
 			],
 		}).compile();
 		await moduleRef.init();

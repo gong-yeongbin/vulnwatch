@@ -14,7 +14,6 @@ export type Finding = {
 	id: string | null;
 	severity: string | null;
 	fixed: string | null;
-	epss: number | null;
 };
 
 // unauthorized: 401(토큰 만료·폐기). 호출한 쪽이 재발급 뒤 한 번 다시 시도한다
@@ -69,7 +68,6 @@ function toFindings(body: unknown): Finding[] | null {
 			id: stringOrNull(item.id),
 			severity: stringOrNull(item.severity),
 			fixed: stringOrNull(item.fixed),
-			epss: typeof item.epss === 'number' ? item.epss : null,
 		});
 	}
 	return findings;

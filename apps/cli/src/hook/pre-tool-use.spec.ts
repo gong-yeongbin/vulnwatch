@@ -7,10 +7,10 @@ import { runHookCommand, SERVER } from '../../test/hook-harness';
 
 type Sent = { name: string; version?: string };
 const RESULTS: Record<string, object> = {
-	'vulnwatch-test-malicious': { verdict: 'malicious', package: 'vulnwatch-test-malicious', version: null, id: 'MAL-TEST-0001', severity: null, fixed: null, epss: null },
-	'ghost-pkg-x': { verdict: 'not_found', package: 'ghost-pkg-x', version: null, id: null, severity: null, fixed: null, epss: null },
-	'new-pkg-x': { verdict: 'suspicious', package: 'new-pkg-x', version: '1.0.0', id: null, severity: null, fixed: null, epss: null },
-	lodash: { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', epss: null },
+	'vulnwatch-test-malicious': { verdict: 'malicious', package: 'vulnwatch-test-malicious', version: null, id: 'MAL-TEST-0001', severity: null, fixed: null },
+	'ghost-pkg-x': { verdict: 'not_found', package: 'ghost-pkg-x', version: null, id: null, severity: null, fixed: null },
+	'new-pkg-x': { verdict: 'suspicious', package: 'new-pkg-x', version: '1.0.0', id: null, severity: null, fixed: null },
+	lodash: { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' },
 };
 
 describe('PreToolUse 훅 (T101, T102)', () => {
