@@ -1,6 +1,6 @@
 import type { Finding } from '../api/client';
 import { clean } from '../cli/output';
-import { denyOutput, findingKey, findingsOutput, loginOutput, skippedOutput, unreported } from './output';
+import { commandOutput, connectOutput, denyOutput, findingKey, findingsOutput, loginOutput, skippedOutput, unreported } from './output';
 
 const finding = (extra: Partial<Finding> = {}): Finding => ({
 	verdict: 'vulnerable',
@@ -30,12 +30,15 @@ describe('훅 출력 (T99, T156)', () => {
 		});
 	});
 
-	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내에는 CLI 실행 경로 전체가 들어간다', () => {
+	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내에는 링크와 코드가 들어가고(제어 문자 제거), 링크가 없으면 명령을 안내한다', () => {
 		expect(JSON.parse(skippedOutput())).toEqual({ systemMessage: '검사를 건너뛰었습니다' });
-		const login = JSON.parse(loginOutput('/opt/x y/apps/plugin/bin/vulnwatch.js'));
-		expect(Object.keys(login)).toEqual(['systemMessage']);
-		expect(login.systemMessage).toContain('node "/opt/x y/apps/plugin/bin/vulnwatch.js" login');
-		expect(login.systemMessage).not.toMatch(/만료|임박/);
+		const login = JSON.parse(loginOutput({ url: 'https://v.example/device?user_code=BCDF-GHJK\u001b[2J', user_code: 'BCDF-GHJK', created: true }));
+		expect(login).toEqual({
+			systemMessage: 'vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. 브라우저에서 https://v.example/device?user_code=BCDF-GHJK[2J 를 열고 코드 BCDF-GHJK 가 맞는지 확인한 뒤 승인하세요',
+		});
+		expect(JSON.parse(loginOutput(null)).systemMessage).toBe('vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. /vulnwatch:login으로 로그인하세요');
+		expect(JSON.parse(connectOutput(null)).systemMessage).toBe('vulnwatch에 연결하려면 /vulnwatch:login으로 로그인하세요');
+		expect(JSON.parse(commandOutput(['a', 'b']))).toEqual({ decision: 'block', reason: 'a\nb' });
 	});
 
 	it('서버가 준 지시문·제어 문자·잘못된 이름은 출력에 나오지 않는다 (T99)', () => {

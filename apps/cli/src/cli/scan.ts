@@ -7,7 +7,8 @@ export const SKIPPED_MESSAGE = '검사를 건너뛰었습니다';
 export const LOGIN_REQUIRED_MESSAGE = '로그인이 필요해 검사를 건너뛰었습니다. vulnwatch login으로 로그인하세요';
 
 export type Output = { out: (line: string) => void };
-export type Auth = { accessToken(): Promise<TokenResult>; refresh(): Promise<TokenResult> };
+// linked: 방금 훅 로그인 요청으로 토큰을 받았다(Session만 채운다)
+export type Auth = { accessToken(): Promise<TokenResult>; refresh(): Promise<TokenResult>; linked?: boolean };
 
 const skip = (out: Output['out'], result: TokenResult) => {
 	out(result.kind === 'login' ? LOGIN_REQUIRED_MESSAGE : SKIPPED_MESSAGE);

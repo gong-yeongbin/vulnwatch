@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { CLI_PATH, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, LOGIN_LINK, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 
 type Sent = { name: string; version?: string };
@@ -26,6 +26,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			return HttpResponse.json({ results: hit ? ids.map(vuln) : [] });
 		}),
 		http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ error: 'invalid_grant' }, { status: 400 })),
+		http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.json(DEVICE_CODE)),
 	);
 	const start = (store?: MemoryStore, env?: Record<string, string>) =>
 		runHookCommand('session-start', { hook_event_name: 'SessionStart', source: 'startup', cwd: project }, { home: join(root, 'home'), cache, store, env });
@@ -95,7 +96,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect(await readCacheFile(cache)).toBeNull();
 	});
 
-	it('미로그인·리프레시 거부면 CLI 경로가 든 로그인 안내만, 서버 검사 요청 없음 (T156)', async () => {
+	it('미로그인·리프레시 거부면 로그인 링크 안내만, 서버 검사 요청 없음 (T156)', async () => {
 		const expired = new MemoryStore();
 		expired.entries.set(SERVER, { access_token: 'old', refresh_token: 'r', expires_at: 0, email: null });
 		for (const store of [new MemoryStore(), expired]) {
@@ -103,7 +104,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect(code).toBe(0);
 			expect(json).toHaveLength(1);
 			expect(Object.keys(json[0]!)).toEqual(['systemMessage']);
-			expect(json[0]!.systemMessage).toContain(`node "${CLI_PATH}" login`);
+			expect(json[0]!.systemMessage).toContain(LOGIN_LINK);
 			expect(json[0]!.systemMessage).not.toMatch(/만료|임박/);
 		}
 		expect(sent).toEqual([]);

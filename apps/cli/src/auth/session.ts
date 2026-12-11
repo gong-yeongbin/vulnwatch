@@ -1,4 +1,5 @@
 import { type Credentials, fromTokenResponse } from './credentials';
+import type { Link } from './link';
 import { CLIENT_ID, postForm } from './oauth';
 import { withRefreshLock } from './refresh-lock';
 import type { TokenStore } from './token-store';
@@ -14,17 +15,20 @@ export type RefreshLock = { dir: string; waitUntil: () => number };
 
 export class Session {
 	private credentials: Credentials | null = null;
+	// 이번 accessToken에서 훅 로그인 요청으로 토큰을 처음 받았는지(UserPromptSubmit이 연결 안내·미뤄 둔 검사를 한다)
+	linked = false;
 
 	constructor(
 		private readonly serverUrl: string,
 		private readonly store: TokenStore,
 		private readonly now: () => number = Date.now,
 		private readonly lock: RefreshLock | null = null,
+		private readonly link: Link | null = null,
 	) {}
 
 	async accessToken(): Promise<TokenResult> {
 		this.credentials = (await this.store.load(this.serverUrl))?.credentials ?? null;
-		if (!this.credentials) return { kind: 'login' };
+		if (!this.credentials) return this.fromLink();
 		if (this.credentials.expires_at - this.now() > REFRESH_MARGIN_MS) return { kind: 'ok', token: this.credentials.access_token };
 		return this.refresh();
 	}
@@ -45,6 +49,19 @@ export class Session {
 			return this.renew(latest ?? current);
 		});
 		return result === 'busy' ? { kind: 'unavailable' } : result;
+	}
+
+	// 저장된 토큰이 없으면 기다리던 로그인 요청이 승인됐는지 한 번 본다
+	private async fromLink(): Promise<TokenResult> {
+		const result = this.link ? await this.link.complete() : null;
+		if (result?.kind === 'linked') {
+			this.credentials = result.credentials;
+			await this.store.save(this.serverUrl, result.credentials);
+			this.linked = true;
+			return { kind: 'ok', token: result.credentials.access_token };
+		}
+		// 아직 승인 전·요청 없음이면 로그인 안내(링크)를 낸다
+		return { kind: 'login' };
 	}
 
 	private async renew(credentials: Credentials): Promise<TokenResult> {

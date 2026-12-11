@@ -12,10 +12,11 @@ const matches = (matcher: string, value: string) => new RegExp(`^(?:${matcher})$
 describe('플러그인 매니페스트·hooks.json (T105)', () => {
 	const { hooks } = readJson<HooksJson>('apps', 'plugin', 'hooks', 'hooks.json');
 
-	it('세 이벤트가 동봉 번들의 hook 명령을 timeout 10으로 부른다', () => {
-		expect(Object.keys(hooks).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart']);
+	it('네 이벤트가 동봉 번들의 hook 명령을 timeout 10으로 부른다', () => {
+		expect(Object.keys(hooks).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart', 'UserPromptSubmit']);
 		for (const [event, arg] of [
 			['SessionStart', 'session-start'],
+			['UserPromptSubmit', 'user-prompt-submit'],
 			['PreToolUse', 'pre-tool-use'],
 			['PostToolUse', 'post-tool-use'],
 		] as const) {
@@ -25,8 +26,9 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		}
 	});
 
-	it('matcher: SessionStart는 startup·resume만, PreToolUse는 Bash, PostToolUse는 Edit·Write·Bash', () => {
+	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), PreToolUse는 Bash, PostToolUse는 Edit·Write·Bash', () => {
 		const matcher = (event: string) => hooks[event]![0]!.matcher;
+		expect(hooks.UserPromptSubmit![0]!.matcher).toBeUndefined();
 		expect(['startup', 'resume', 'clear', 'compact', 'fork'].filter((s) => matches(matcher('SessionStart'), s))).toEqual(['startup', 'resume']);
 		expect(['Bash', 'Edit', 'Write', 'Read'].filter((t) => matches(matcher('PreToolUse'), t))).toEqual(['Bash']);
 		expect(['Bash', 'Edit', 'Write', 'Read', 'MultiEdit'].filter((t) => matches(matcher('PostToolUse'), t))).toEqual(['Bash', 'Edit', 'Write']);
@@ -48,6 +50,16 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		expect(pkg.devDependencies).toEqual({ 'vulnwatch-cli': 'workspace:*' });
 		expect(Object.keys(pkg.scripts)).toEqual(['build']);
 		expect(pkg.scripts.build).toContain("cpSync('../cli/dist/vulnwatch.js', 'bin/vulnwatch.js')");
+	});
+});
+
+describe('플러그인 명령 (/vulnwatch:login·/vulnwatch:status)', () => {
+	// 훅(UserPromptSubmit)이 입력한 줄을 보고 처리·차단한다. 명령 파일은 / 목록에 보이게 하고, 훅이 처리하지 못했을 때의 안내만 담는다
+	it.each(['login', 'status'])('commands/%s.md는 모델이 스스로 부르지 않고, 셸 명령을 넣지 않는다', (name) => {
+		const text = readFileSync(join(ROOT, 'apps', 'plugin', 'commands', `${name}.md`), 'utf8');
+		expect(text).toMatch(/^---\ndescription: .+\ndisable-model-invocation: true\n---\n/);
+		expect(text).toContain(`/vulnwatch:${name}`);
+		expect(text).not.toContain('!`');
 	});
 });
 

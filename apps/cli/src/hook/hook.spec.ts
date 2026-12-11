@@ -63,13 +63,14 @@ describe('vulnwatch hook 입력과 대상 (T155)', () => {
 			cwd: CWD,
 			tool_name: 'Bash',
 			tool_input: { command: 'ls' },
+			prompt: '',
 		});
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Write', tool_input: { file_path: 3 } })).toBeNull();
+		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Write', tool_input: { file_path: 3 }, prompt: '' })).toBeNull();
 	});
 
 	it('post-tool-use Bash는 npm 설치·업데이트 명령일 때만 cwd가 대상이다', () => {
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: { command: 'npm ci' } })).toEqual({ kind: 'post-install', dir: CWD });
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: { command: 'npm test' } })).toBeNull();
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: {} })).toBeNull();
+		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: { command: 'npm ci' }, prompt: '' })).toEqual({ kind: 'post-install', dir: CWD });
+		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: { command: 'npm test' }, prompt: '' })).toBeNull();
+		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: {}, prompt: '' })).toBeNull();
 	});
 });

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { CLI_PATH, loggedIn, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, LOGIN_LINK, loggedIn, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { HOOK_BUDGET_MS } from './check';
 import { MemoryStore } from '../../test/memory-store';
 import { projectId } from '../project-id';
@@ -27,6 +27,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 			return HttpResponse.json({ results: packages.some((p) => p.name === 'lodash') ? [LODASH] : [] });
 		}),
 		http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ access_token: 'new', refresh_token: 'r2', expires_in: 3600, token_type: 'Bearer' })),
+		http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.json(DEVICE_CODE)),
 	);
 	server.events.on('request:start', ({ request }) => {
 		const clone = request.clone();
@@ -65,7 +66,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		expect(requests).toEqual([]);
 	});
 
-	it('PreToolUse 미로그인·리프레시 거부면 로그인 안내 한 줄만, /api/check 0건 (T156)', async () => {
+	it('PreToolUse 미로그인·리프레시 거부면 로그인 링크 안내 한 줄만, /api/check 0건 (T156)', async () => {
 		server.use(http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ error: 'invalid_grant' }, { status: 400 })));
 		const expired = new MemoryStore();
 		expired.entries.set(SERVER, { access_token: 'old', refresh_token: 'r', expires_at: 0, email: null });
@@ -74,7 +75,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 			expect(code).toBe(0);
 			expect(json).toHaveLength(1);
 			expect(Object.keys(json[0]!)).toEqual(['systemMessage']);
-			expect(json[0]!.systemMessage).toContain(`node "${CLI_PATH}" login`);
+			expect(json[0]!.systemMessage).toContain(LOGIN_LINK);
 			expect(json[0]!.systemMessage).not.toMatch(/만료|임박/);
 		}
 		expect(checks()).toEqual([]);
@@ -122,7 +123,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		expect(checks()).toHaveLength(2);
 		expect(second.json).toHaveLength(1);
 		expect(Object.keys(second.json[0]!)).toEqual(['systemMessage']);
-		expect(second.json[0]!.systemMessage).toContain(`node "${CLI_PATH}" login`);
+		expect(second.json[0]!.systemMessage).toContain(LOGIN_LINK);
 	});
 	// 각 이벤트의 대표 입력(package.json에 새 의존성 c를 더한 Edit 포함)
 	const eventInputs = (): [string, Record<string, unknown>][] => [

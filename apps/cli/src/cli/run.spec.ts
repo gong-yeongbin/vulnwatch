@@ -24,7 +24,6 @@ function io(env: Record<string, string | undefined> = {}, cwd = '/nonexistent-di
 		now: () => NOW,
 		stdin: () => Promise.resolve(''),
 		home: '/nonexistent-home',
-		cliPath: '/opt/vulnwatch.js',
 	};
 	return { value, out, err, store };
 }
@@ -103,8 +102,8 @@ describe('run', () => {
 		expect(HELP).toMatch(/login[\s\S]*scan[\s\S]*status/);
 	});
 
-	it('도움말에 hook과 세 이벤트가 있고, hook <알 수 없는 이벤트>는 stderr 한 줄·종료 코드 0 (T155)', async () => {
-		expect(HELP).toMatch(/hook[\s\S]*session-start\|pre-tool-use\|post-tool-use/);
+	it('도움말에 hook과 네 이벤트가 있고, hook <알 수 없는 이벤트>는 stderr 한 줄·종료 코드 0 (T155)', async () => {
+		expect(HELP).toMatch(/hook[\s\S]*session-start\|user-prompt-submit\|pre-tool-use\|post-tool-use/);
 		const { value, out, err } = io();
 		expect(await run(['hook', 'nope'], value)).toBe(0);
 		expect(out).toEqual([]);

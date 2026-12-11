@@ -1,0 +1,239 @@
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { DEVICE_CODE, LOGIN_LINK, lockText, loggedIn, NOW, runHookCommand, SERVER } from '../../test/hook-harness';
+import { MemoryStore } from '../../test/memory-store';
+import { login } from '../cli/login';
+import { Link } from './link';
+import { Session } from './session';
+
+const fakeJwt = (payload: object) => `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.s`;
+const TOKENS = { access_token: fakeJwt({ email: 'dev@example.com' }), refresh_token: 'r', expires_in: 3600, token_type: 'Bearer' };
+
+// 서버 흉내: 기기 코드 발급 횟수를 세고, 폴링 응답은 tokenResponse가 정한다
+let issued = 0;
+let tokenResponse: () => Response = () => HttpResponse.json({ error: 'authorization_pending' }, { status: 400 });
+let checked: string[][] = [];
+const server = setupServer(
+	http.post(`${SERVER}/oauth/device/code`, () => {
+		issued += 1;
+		return HttpResponse.json({ ...DEVICE_CODE, device_code: `dc-${issued}` });
+	}),
+	http.post(`${SERVER}/oauth/token`, () => tokenResponse()),
+	http.post(`${SERVER}/api/check`, async ({ request }) => {
+		const body = (await request.json()) as { packages: { name: string }[] };
+		checked.push(body.packages.map((p) => p.name));
+		return HttpResponse.json({ results: [{ verdict: 'malicious', package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null }] });
+	}),
+);
+
+let home: string;
+let cache: string;
+let now = NOW;
+const pendingFile = () => join(home, '.config', 'vulnwatch', 'pending.json');
+const readPending = async () => JSON.parse(await readFile(pendingFile(), 'utf8')) as Record<string, Record<string, unknown>>;
+const URL_ = DEVICE_CODE.verification_uri_complete;
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterAll(() => server.close());
+beforeEach(async () => {
+	home = await mkdtemp(join(tmpdir(), 'vulnwatch-link-'));
+	cache = await mkdtemp(join(tmpdir(), 'vulnwatch-link-cache-'));
+	issued = 0;
+	checked = [];
+	now = NOW;
+	tokenResponse = () => HttpResponse.json({ error: 'authorization_pending' }, { status: 400 });
+});
+afterEach(async () => {
+	server.resetHandlers();
+	await rm(home, { recursive: true, force: true });
+	await rm(cache, { recursive: true, force: true });
+});
+
+describe('Link: 훅 로그인 요청', () => {
+	it('요청을 만들어 서버 주소별로 기기 코드·사용자 코드·링크·만료 시각만 저장한다(파일 600). 유효한 요청이 있으면 같은 링크를 created false로', async () => {
+		const link = new Link(SERVER, home, () => now);
+		expect(await link.pending()).toBeNull();
+		expect(await link.start()).toEqual({ user_code: 'BCDF-GHJK', url: URL_, created: true });
+		expect(await link.start()).toEqual({ user_code: 'BCDF-GHJK', url: URL_, created: false });
+		expect(issued).toBe(1);
+		expect(await readPending()).toEqual({ [SERVER]: { device_code: 'dc-1', user_code: 'BCDF-GHJK', url: URL_, expires_at: NOW + 300_000 } });
+		expect((await stat(pendingFile())).mode & 0o777).toBe(0o600);
+
+		now = NOW + 300_000;
+		expect(await link.pending()).toBeNull();
+		expect((await link.start())?.created).toBe(true);
+		expect(issued).toBe(2);
+	});
+
+	it('링크(verification_uri_complete)가 없으면 verification_uri를 쓴다. 발급 실패·형식 오류면 저장하지 않고 null', async () => {
+		const link = new Link(SERVER, home, () => now);
+		server.use(http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.json({ ...DEVICE_CODE, verification_uri_complete: undefined })));
+		expect(await link.start()).toEqual({ user_code: 'BCDF-GHJK', url: `${SERVER}/device`, created: true });
+		await link.clear();
+		for (const response of [HttpResponse.json({ error: 'invalid_client' }, { status: 401 }), HttpResponse.json({ ...DEVICE_CODE, user_code: 1 })]) {
+			server.use(http.post(`${SERVER}/oauth/device/code`, () => response.clone()));
+			expect(await link.start()).toBeNull();
+			expect(await link.pending()).toBeNull();
+		}
+	});
+
+	it('승인 전·간격 초과·서버 장애는 waiting(요청 유지), 승인되면 linked, 만료·거부·잘못된 응답이면 요청을 지우고 none', async () => {
+		const link = new Link(SERVER, home, () => now);
+		expect(await link.complete()).toEqual({ kind: 'none' });
+		await link.start();
+		for (const response of [
+			() => HttpResponse.json({ error: 'authorization_pending' }, { status: 400 }),
+			() => HttpResponse.json({ error: 'slow_down' }, { status: 400 }),
+			() => HttpResponse.json({}, { status: 503 }),
+			() => HttpResponse.error(),
+		]) {
+			tokenResponse = response;
+			expect(await link.complete()).toEqual({ kind: 'waiting' });
+		}
+		tokenResponse = () => HttpResponse.json(TOKENS);
+		expect(await link.complete()).toMatchObject({ kind: 'linked', credentials: { refresh_token: 'r', email: 'dev@example.com', expires_at: NOW + 3600_000 } });
+		expect(await link.pending()).toBeNull();
+
+		for (const response of [() => HttpResponse.json({ error: 'access_denied' }, { status: 400 }), () => HttpResponse.json({ access_token: 1 })]) {
+			await link.start();
+			tokenResponse = response;
+			expect(await link.complete()).toEqual({ kind: 'none' });
+			expect(await link.pending()).toBeNull();
+		}
+
+		await link.start();
+		now = NOW + 300_000;
+		expect(await link.complete()).toEqual({ kind: 'none' });
+		expect(Object.keys(await readPending())).toEqual([]);
+	});
+
+	it('다른 서버 주소의 요청은 건드리지 않고, 깨진 파일·옛 형식은 없는 것으로 본다', async () => {
+		const link = new Link(SERVER, home, () => now);
+		await link.start();
+		await writeFile(pendingFile(), JSON.stringify({ ...(await readPending()), 'https://other.example': { device_code: 'x', expires_at: NOW + 1 } }));
+		await link.clear();
+		await link.clear();
+		expect(Object.keys(await readPending())).toEqual(['https://other.example']);
+
+		await writeFile(pendingFile(), JSON.stringify({ [SERVER]: { device_code: 'x', expires_at: NOW + 1000 } }));
+		expect(await link.pending()).toBeNull();
+		await writeFile(pendingFile(), '[1]');
+		expect(await link.pending()).toBeNull();
+		await writeFile(pendingFile(), '{');
+		expect(await link.pending()).toBeNull();
+	});
+
+	it('Session: 저장된 토큰이 없으면 요청으로 토큰을 받아 저장하고 linked 표시. 아직이면 login', async () => {
+		const store = new MemoryStore();
+		const link = new Link(SERVER, home, () => now);
+		const session = new Session(SERVER, store, () => now, null, link);
+		expect(await session.accessToken()).toEqual({ kind: 'login' });
+		await link.start();
+		expect(await session.accessToken()).toEqual({ kind: 'login' });
+		tokenResponse = () => HttpResponse.json(TOKENS);
+		expect(await session.accessToken()).toEqual({ kind: 'ok', token: TOKENS.access_token });
+		expect(session.linked).toBe(true);
+		expect(store.entries.get(SERVER)?.refresh_token).toBe('r');
+	});
+
+	it('login 명령이 성공하면 기다리던 요청을 버린다', async () => {
+		const link = new Link(SERVER, home, () => now);
+		await link.start();
+		tokenResponse = () => HttpResponse.json(TOKENS);
+		const out: string[] = [];
+		expect(await login(SERVER, new MemoryStore(), { out: (l) => out.push(l), err: () => undefined, sleep: () => Promise.resolve(), now: () => now }, link)).toBe(0);
+		expect(await link.pending()).toBeNull();
+	});
+});
+
+describe('훅: 로그인 링크 흐름', () => {
+	const project = async (packages: Record<string, string>) => {
+		const dir = await mkdtemp(join(home, 'p-'));
+		await writeFile(join(dir, 'package-lock.json'), lockText(packages));
+		return dir;
+	};
+	const prompt = (store: MemoryStore, text = '안녕', cwd = home) => runHookCommand('user-prompt-submit', { cwd, prompt: text }, { home, cache, store });
+
+	it('로그인 전 세션 시작: 요청을 만들고 링크를 안내한다', async () => {
+		const dir = await project({ evil: '1.0.0' });
+		const { json } = await runHookCommand('session-start', { cwd: dir }, { home, cache, store: new MemoryStore() });
+		expect(json).toEqual([{ systemMessage: `vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. ${LOGIN_LINK}` }]);
+		expect(issued).toBe(1);
+	});
+
+	it('UserPromptSubmit: 요청이 없으면 만들어 링크를 한 번 안내하고, 같은 요청이 유효한 동안은 조용하다. 만료되면 새 링크를 안내한다', async () => {
+		const store = new MemoryStore();
+		expect((await prompt(store)).json).toEqual([{ systemMessage: `vulnwatch에 연결하려면 ${LOGIN_LINK}` }]);
+		expect((await prompt(store)).json).toEqual([]);
+		expect(issued).toBe(1);
+
+		now = NOW + 300_000;
+		await writeFile(pendingFile(), JSON.stringify({ [SERVER]: { ...(await readPending())[SERVER], expires_at: NOW - 1 } }));
+		expect((await prompt(store)).json).toEqual([{ systemMessage: `vulnwatch에 연결하려면 ${LOGIN_LINK}` }]);
+		expect(issued).toBe(2);
+	});
+
+	it('UserPromptSubmit: 서버에 닿지 못하면 아무것도 내지 않는다', async () => {
+		server.use(http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.error()));
+		expect((await prompt(new MemoryStore())).json).toEqual([]);
+	});
+
+	it('UserPromptSubmit: 승인됐으면 토큰을 저장하고, 미뤄 둔 세션 시작 검사 결과를 UserPromptSubmit으로 낸다', async () => {
+		const store = new MemoryStore();
+		const dir = await project({ evil: '1.0.0' });
+		await new Link(SERVER, home, () => now).start();
+		tokenResponse = () => HttpResponse.json(TOKENS);
+		const { json } = await prompt(store, '안녕', dir);
+		expect(json).toHaveLength(1);
+		expect(json[0]!.hookSpecificOutput).toMatchObject({ hookEventName: 'UserPromptSubmit', additionalContext: 'malicious evil@1.0.0 MAL-1' });
+		expect(checked).toEqual([['evil']]);
+		expect(store.entries.get(SERVER)?.refresh_token).toBe('r');
+		expect(await new Link(SERVER, home, () => now).pending()).toBeNull();
+	});
+
+	it('UserPromptSubmit: 승인됐고 lock이 없으면 연결 안내만 낸다', async () => {
+		await new Link(SERVER, home, () => now).start();
+		tokenResponse = () => HttpResponse.json(TOKENS);
+		expect((await prompt(new MemoryStore())).json).toEqual([{ systemMessage: 'vulnwatch에 연결했습니다' }]);
+	});
+
+	it('UserPromptSubmit: 이미 토큰이 있으면 서버 호출 없이 아무것도 내지 않는다. 서버 주소가 잘못됐으면 건너뛴다', async () => {
+		expect((await prompt(loggedIn())).json).toEqual([]);
+		expect(issued).toBe(0);
+		const bad = await runHookCommand('user-prompt-submit', { cwd: home, prompt: '/vulnwatch:login' }, { home, cache, env: { VULNWATCH_URL: 'http://bad.example' } });
+		expect(bad.json).toEqual([]);
+	});
+
+	it('/vulnwatch:login: 로그인 전이면 프롬프트를 막고 링크를 낸다(유효하면 같은 링크). 이미 로그인했으면 계정만, 서버 장애면 다시 시도 안내', async () => {
+		const store = new MemoryStore();
+		const block = { decision: 'block', reason: LOGIN_LINK };
+		expect((await prompt(store, '/vulnwatch:login')).json).toEqual([block]);
+		expect((await prompt(store, '  /vulnwatch:login 아무거나')).json).toEqual([block]);
+		expect(issued).toBe(1);
+
+		const logged = loggedIn();
+		logged.entries.set(SERVER, { ...logged.entries.get(SERVER)!, email: 'dev@example.com' });
+		expect((await prompt(logged, '/vulnwatch:login')).json).toEqual([{ decision: 'block', reason: '이미 vulnwatch에 연결되어 있습니다: dev@example.com' }]);
+		expect((await prompt(loggedIn(), '/vulnwatch:login')).json[0]!).toMatchObject({ reason: '이미 vulnwatch에 연결되어 있습니다: (계정 정보 없음)' });
+
+		await new Link(SERVER, home, () => now).clear();
+		server.use(http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.error()));
+		expect((await prompt(store, '/vulnwatch:login')).json).toEqual([{ decision: 'block', reason: '서버에 닿지 못해 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요' }]);
+	});
+
+	it('/vulnwatch:status: 로그인 상태를 막은 프롬프트의 이유로 낸다. 로그인 전이고 요청이 있으면 그 링크도', async () => {
+		const logged = (await prompt(loggedIn(), '/vulnwatch:status')).json[0]!;
+		expect(logged).toMatchObject({ decision: 'block' });
+		expect(logged.reason).toContain(`서버: ${SERVER}`);
+		expect(logged.reason).toContain('계정:');
+
+		const store = new MemoryStore();
+		expect((await prompt(store, '/vulnwatch:status')).json[0]!.reason).not.toContain('승인을 기다리는 중');
+		await new Link(SERVER, home, () => now).start();
+		expect((await prompt(store, '/vulnwatch:status')).json[0]!.reason).toContain(`승인을 기다리는 중: ${LOGIN_LINK}`);
+		expect((await prompt(store, '/vulnwatch:statusx')).json).toEqual([]);
+	});
+});

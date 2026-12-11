@@ -191,7 +191,6 @@ describe('재발급 파일 잠금 (T167)', () => {
 				now: () => NOW,
 				stdin: () => Promise.resolve(''),
 				home,
-				cliPath: '/opt/vulnwatch.js',
 			};
 
 			const started = Date.now();

@@ -1,10 +1,16 @@
 import type { Finding } from '../api/client';
+import type { Started } from '../auth/link';
 import { clean, formatFinding } from '../cli/output';
 import { SKIPPED_MESSAGE } from '../cli/scan';
 import { isValidNpmName } from '../name';
 import type { HookEvent } from './hook';
 
-const EVENT_NAMES: Record<HookEvent, string> = { 'session-start': 'SessionStart', 'pre-tool-use': 'PreToolUse', 'post-tool-use': 'PostToolUse' };
+const EVENT_NAMES: Record<HookEvent, string> = {
+	'session-start': 'SessionStart',
+	'user-prompt-submit': 'UserPromptSubmit',
+	'pre-tool-use': 'PreToolUse',
+	'post-tool-use': 'PostToolUse',
+};
 
 // 캐시 (b)에 넣는 결과 키: [판정, 패키지, 버전, ID]의 JSON(버전 범위에 |가 들어갈 수 있어 구분 문자를 쓰지 않는다)
 export const findingKey = (finding: Finding): string => JSON.stringify([finding.verdict, finding.package, finding.version ?? '', finding.id ?? '']);
@@ -37,5 +43,13 @@ export function denyOutput(findings: Finding[]): string {
 export const messageOutput = (message: string): string => JSON.stringify({ systemMessage: message });
 export const skippedOutput = (): string => messageOutput(SKIPPED_MESSAGE);
 
-// 플러그인에 동봉한 CLI는 PATH에 없으므로 실행 경로 전체를 넣는다
-export const loginOutput = (cliPath: string): string => messageOutput(`로그인이 필요해 검사를 건너뛰었습니다. node "${clean(cliPath)}" login으로 로그인하세요`);
+// 로그인 링크 안내. 링크에 코드가 들어 있고, 사용자는 화면의 코드가 같은지 확인한 뒤 승인한다. 요청을 못 만들었으면(서버 장애) 명령을 안내한다
+export const loginLinkLine = (started: Started): string => `브라우저에서 ${clean(started.url)} 를 열고 코드 ${clean(started.user_code)} 가 맞는지 확인한 뒤 승인하세요`;
+const loginHint = (started: Started | null): string => (started ? loginLinkLine(started) : '/vulnwatch:login으로 로그인하세요');
+// 검사를 로그인 때문에 건너뛰었을 때
+export const loginOutput = (started: Started | null): string => messageOutput(`vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. ${loginHint(started)}`);
+// 프롬프트 때 로그인 링크를 새로 만들었을 때
+export const connectOutput = (started: Started | null): string => messageOutput(`vulnwatch에 연결하려면 ${loginHint(started)}`);
+export const linkedOutput = (): string => messageOutput('vulnwatch에 연결했습니다');
+// 플러그인 명령(/vulnwatch:login 등)을 훅이 처리했을 때. 프롬프트를 막아 모델 차례 없이 이유(안내)만 사용자에게 보인다
+export const commandOutput = (lines: string[]): string => JSON.stringify({ decision: 'block', reason: lines.join('\n') });

@@ -15,12 +15,18 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 - `vulnwatch status`: 서버 주소, 계정, 액세스 토큰 만료 시각, 저장 위치를 낸다(토큰 원문은 내지 않는다). 로그인하지 않았으면 종료 코드 1.
 - `scan`은 토큰이 만료 60초 전이면 미리 재발급하고, 401이면 재발급 뒤 한 번만 다시 보낸다. 그래도 안 되면 `login` 안내를 내고 건너뛴다(종료 코드 0).
   재발급은 `~/.config/vulnwatch/refresh.lock` 파일 잠금 안에서 한다(키체인을 써도 같은 위치, 15초보다 오래된 잠금은 지운다). 다른 프로세스가 재발급 중이면 최대 8초 기다리고, 넘으면 건너뛴다.
-- `vulnwatch hook <session-start|pre-tool-use|post-tool-use>`: Claude Code 훅(`apps/plugin/hooks/hooks.json`)이 부른다. 훅 입력 JSON을 stdin으로 받는다.
+- `vulnwatch hook <session-start|user-prompt-submit|pre-tool-use|post-tool-use>`: Claude Code 훅(`apps/plugin/hooks/hooks.json`)이 부른다. 훅 입력 JSON을 stdin으로 받는다.
   종료 코드는 언제나 0이고(PreToolUse의 2는 차단이라 쓰지 않는다), 한 번에 8초 안에 끝낸다(넘으면 건너뜀). 재발급 잠금 대기도 이 8초 안에서 한다.
+  - 훅 로그인: 토큰이 없으면 훅이 Device Flow 요청을 만들어 로그인 링크(`verification_uri_complete`, 코드 포함)를 안내하고 기다리지 않는다.
+    요청은 서버 주소별로 `~/.config/vulnwatch/pending.json`(폴더 700, 파일 600)에 기기 코드·사용자 코드·링크·만료 시각만 둔다(`src/auth/link.ts`).
+    다음 훅이 토큰이 없을 때 그 기기 코드로 토큰을 한 번 받아 본다(폴링 대신 훅마다 한 번, 승인 전·`slow_down`이면 그냥 넘어간다). `login`으로 로그인하면 요청을 버린다.
+  - UserPromptSubmit(모든 프롬프트): 토큰이 있으면 아무것도 하지 않는다. 승인되어 토큰을 처음 받았으면 미뤄 둔 SessionStart 검사를 하고(결과가 없으면 "vulnwatch에 연결했습니다"),
+    요청이 없거나 만료됐으면 새로 만들어 링크를 안내한다(이미 안내한 요청이면 조용히 넘어간다. 플러그인 설치 직후에는 SessionStart가 불리지 않아 첫 프롬프트가 안내한다).
+    입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 프롬프트를 막아(`decision: block`) 모델 차례 없이 안내만 보인다.
   - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사한다. lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
   - PreToolUse(Bash 설치 명령): 확인된 악성이면 매번 차단(`permissionDecision: deny`). 존재하지 않음·의심은 경고만, 취약은 내지 않는다(설치 뒤 PostToolUse가 알린다).
   - PostToolUse: Edit·Write한 `package.json`(그 파일의 폴더 기준) 또는 lock을 바꾸는 명령(npm `install`·`i`·`add`·`ci`·`update`, pnpm `add`·`install`·`i`·`update`·`up`·`upgrade`, yarn(하위 명령 없음)·`add`·`install`·`up`·`upgrade`, bun `add`·`a`·`install`·`i`·`update`) 뒤 `cwd` lock에서 지난번과 달라진 항목만 검사한다. 명령 안의 `cd`는 따라가지 않는다.
-  - 결과 줄은 Claude(`hookSpecificOutput.additionalContext`)와 사용자(`systemMessage`)에게 같이 보낸다. 건너뜀·로그인 안내(`node "<CLI 경로>" login`)는 사용자에게만.
+  - 결과 줄은 Claude(`hookSpecificOutput.additionalContext`)와 사용자(`systemMessage`)에게 같이 보낸다. 건너뜀·로그인 안내(로그인 링크)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 번만 알린다(악성 차단은 매번). 서버가 정상 응답했을 때만 캐시를 고친다.
   - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`와 알린 결과 키만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
 

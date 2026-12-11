@@ -6,6 +6,11 @@
 				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook session-start", "timeout": 10 }]
 			}
 		],
+		"UserPromptSubmit": [
+			{
+				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook user-prompt-submit", "timeout": 10 }]
+			}
+		],
 		"PreToolUse": [
 			{
 				"matcher": "Bash",

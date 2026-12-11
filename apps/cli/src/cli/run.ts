@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import { resolveServerUrl } from '../api/client';
+import { Link } from '../auth/link';
 import { LOCK_WAIT_MS, lockDir } from '../auth/refresh-lock';
 import { Session } from '../auth/session';
 import type { TokenStore } from '../auth/token-store';
@@ -29,10 +30,9 @@ export type Io = {
 	store: TokenStore;
 	sleep: (ms: number) => Promise<void>;
 	now: () => number;
-	// hook: 훅 입력(stdin), 캐시 기본 위치(홈 폴더), 로그인 안내에 넣을 CLI 실행 경로
+	// hook: 훅 입력(stdin), 캐시·로그인 요청 기본 위치(홈 폴더)
 	stdin: () => Promise<string>;
 	home: string;
-	cliPath: string;
 };
 
 // 종료 코드를 돌려준다. scan은 검사 결과·장애·잘못된 서버 주소·로그인 필요와 상관없이 0이고(훅에서 0이 아니면 차단이 된다),
@@ -73,7 +73,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
 		io.out(SKIPPED_MESSAGE);
 		return 0;
 	}
-	if (command === 'login') return login(serverUrl, io.store, io);
+	if (command === 'login') return login(serverUrl, io.store, io, new Link(serverUrl, io.home, io.now));
 	if (command === 'status') return status(serverUrl, io.store, io);
 	return scan(rest[0] ?? io.cwd, serverUrl, io, new Session(serverUrl, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => Date.now() + LOCK_WAIT_MS }));
 }
@@ -83,11 +83,12 @@ function hookContext(io: Io, deadline: number): HookContext {
 	let server: HookContext['server'] = null;
 	try {
 		const url = resolveServerUrl(io.env);
-		server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }) };
+		const link = new Link(url, io.home, io.now);
+		server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }, link), link, store: io.store };
 	} catch (error) {
 		io.err((error as Error).message);
 	}
-	return { server, deadline, env: io.env, home: io.home, cliPath: io.cliPath, out: io.out };
+	return { server, deadline, env: io.env, home: io.home, now: io.now, out: io.out };
 }
 
 function parse(argv: string[]) {

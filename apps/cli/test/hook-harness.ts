@@ -6,7 +6,16 @@ import { MemoryStore } from './memory-store';
 
 export const SERVER = 'https://vulnwatch.example.test';
 export const NOW = Date.parse('2026-12-10T00:00:00Z');
-export const CLI_PATH = '/opt/x y/apps/plugin/bin/vulnwatch.js';
+// 서버 흉내의 기기 코드 발급 응답과, 훅 로그인 안내에 들어갈 링크
+export const DEVICE_CODE = {
+	device_code: 'dc',
+	user_code: 'BCDF-GHJK',
+	verification_uri: `${SERVER}/device`,
+	verification_uri_complete: `${SERVER}/device?user_code=BCDF-GHJK`,
+	expires_in: 300,
+	interval: 5,
+};
+export const LOGIN_LINK = `브라우저에서 ${DEVICE_CODE.verification_uri_complete} 를 열고 코드 BCDF-GHJK 가 맞는지 확인한 뒤 승인하세요`;
 
 // 로그인한 메모리 저장소
 export function loggedIn(): MemoryStore {
@@ -29,7 +38,6 @@ export async function runHookCommand(event: string, input: Record<string, unknow
 		now: () => NOW,
 		stdin: () => Promise.resolve(typeof input === 'string' ? input : JSON.stringify(input)),
 		home: opts.home,
-		cliPath: CLI_PATH,
 	};
 	const code = await run(['hook', event], io);
 	return { code, out, err, json: out.map((line) => JSON.parse(line) as HookJson) };
@@ -37,6 +45,8 @@ export async function runHookCommand(event: string, input: Record<string, unknow
 
 export type HookJson = {
 	systemMessage?: string;
+	decision?: string;
+	reason?: string;
 	hookSpecificOutput?: { hookEventName: string; additionalContext?: string; permissionDecision?: string; permissionDecisionReason?: string };
 };
 
