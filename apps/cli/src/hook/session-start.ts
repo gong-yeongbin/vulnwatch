@@ -5,10 +5,11 @@ import { readLimited } from '../io/safe-read';
 import { readLockFile, refKey } from '../lock';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
-import { checkOrNotify, type HookContext } from './check';
+import { checkOrNotify, checkWithin, type HookContext } from './check';
+import { SKIPPED_MESSAGE } from '../cli/scan';
 import { clean } from '../cli/output';
 import { status } from '../cli/status';
-import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, validFindings } from './output';
+import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsMessage, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, validFindings } from './output';
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
@@ -62,7 +63,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 	await saveCache(path, cache);
 }
 
-// UserPromptSubmit. /vulnwatch:login·/vulnwatch:status는 여기서 처리하고 프롬프트를 막는다(모델 차례 없음).
+// UserPromptSubmit. /vulnwatch:login·/vulnwatch:status·/vulnwatch:scan은 여기서 처리하고 프롬프트를 막는다(모델 차례 없음).
 // 그 밖의 프롬프트: 캐시의 findings(지금 설치된 문제 패키지)를 매번 보인다(서버 호출 없음).
 // 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 미뤄 둔 세션 시작 검사를 하고 결과(없으면 연결 안내)를 내고,
 // 로그인 전이면 세션마다 처음 한 번 프롬프트를 막고 링크를 보인다(그 뒤로는 새 요청을 만들었을 때만 systemMessage, 이미 안내한 요청이면 조용히).
@@ -72,6 +73,7 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 	const command = pluginCommand(prompt);
 	if (command === 'login') return loginCommand(ctx.server, ctx);
 	if (command === 'status') return statusCommand(ctx.server, ctx);
+	if (command === 'scan') return scanCommand(ctx.server, dir, ctx);
 	const token = await ctx.server.auth.accessToken();
 	if (token.kind === 'login') {
 		const { link, url } = ctx.server;
@@ -99,9 +101,7 @@ async function showFindings(dir: string, ctx: HookContext): Promise<boolean> {
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = await loadCache(path);
 	if (!cache) return false;
-	const shown = validFindings(cache.findings)
-		.filter((f) => !warnOnce(ctx.env, f.verdict) || !cache.shown.has(findingKey(f)))
-		.sort((a, b) => Number(b.verdict === 'malicious') - Number(a.verdict === 'malicious'));
+	const shown = sortFindings(validFindings(cache.findings).filter((f) => !warnOnce(ctx.env, f.verdict) || !cache.shown.has(findingKey(f))));
 	if (shown.length === 0) return false;
 	const once = shown.filter((f) => warnOnce(ctx.env, f.verdict));
 	if (once.length > 0) {
@@ -113,10 +113,38 @@ async function showFindings(dir: string, ctx: HookContext): Promise<boolean> {
 }
 
 // 플러그인 명령 이름(입력한 줄 그대로 온다: "/vulnwatch:login" 등)
-function pluginCommand(prompt: string): 'login' | 'status' | null {
-	const match = /^\/vulnwatch:(login|status)(?:\s|$)/.exec(prompt.trim());
-	return match ? (match[1] as 'login' | 'status') : null;
+type PluginCommand = 'login' | 'status' | 'scan';
+function pluginCommand(prompt: string): PluginCommand | null {
+	const match = /^\/vulnwatch:(login|status|scan)(?:\s|$)/.exec(prompt.trim());
+	return match ? (match[1] as PluginCommand) : null;
 }
+
+// /vulnwatch:scan: cwd의 lock 전체를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 막은 프롬프트의 이유로 낸다(once 설정과 상관없이).
+// 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
+async function scanCommand(server: Server, dir: string, ctx: HookContext): Promise<void> {
+	const lock = await readLockFile(dir);
+	if (lock.status === 'missing') return ctx.out(commandOutput(['vulnwatch: no lock file in this folder']));
+	if (lock.status === 'unreadable') return ctx.out(commandOutput([SKIPPED_MESSAGE]));
+	const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
+	if (result.status === 'login') {
+		const started = await server.link.start().catch(() => null);
+		return ctx.out(commandOutput([started ? loginLinkLine(started) : '서버에 닿지 못해 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요']));
+	}
+	if (result.status === 'skipped') return ctx.out(commandOutput([SKIPPED_MESSAGE]));
+
+	const path = await cachePath(dir, ctx.env, ctx.home);
+	const cache = (await loadCache(path)) ?? emptyCache();
+	await syncToLock(cache, dir, lock.packages);
+	cache.findings = [];
+	addFindings(cache, result.findings);
+	await saveCache(path, cache);
+	const shown = sortFindings(cache.findings);
+	// findingsMessage의 맨 앞 줄바꿈은 훅 이름 뒤에 붙는 systemMessage용이라 뺀다
+	ctx.out(commandOutput([shown.length > 0 ? findingsMessage(shown).replace(/^\n/, '') : '✅ vulnwatch: no issues found']));
+}
+
+// 악성 먼저(같은 판정끼리는 서버 순서)
+const sortFindings = (findings: Finding[]): Finding[] => [...findings].sort((a, b) => Number(b.verdict === 'malicious') - Number(a.verdict === 'malicious'));
 
 // 이미 로그인했으면 계정만 알리고, 아니면 로그인 링크를 낸다(유효한 요청이 있으면 같은 링크)
 async function loginCommand(server: Server, ctx: HookContext): Promise<void> {

@@ -51,9 +51,9 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 	});
 });
 
-describe('플러그인 명령 (/vulnwatch:login·/vulnwatch:status)', () => {
+describe('플러그인 명령 (/vulnwatch:login·/vulnwatch:status·/vulnwatch:scan)', () => {
 	// 훅(UserPromptSubmit)이 입력한 줄을 보고 처리·차단한다. 명령 파일은 / 목록에 보이게 하고, 훅이 처리하지 못했을 때의 안내만 담는다
-	it.each(['login', 'status'])('commands/%s.md는 모델이 스스로 부르지 않고, 셸 명령을 넣지 않는다', (name) => {
+	it.each(['login', 'status', 'scan'])('commands/%s.md는 모델이 스스로 부르지 않고, 셸 명령을 넣지 않는다', (name) => {
 		const text = readFileSync(join(ROOT, 'apps', 'plugin', 'commands', `${name}.md`), 'utf8');
 		expect(text).toMatch(/^---\ndescription: .+\ndisable-model-invocation: true\n---\n/);
 		expect(text).toContain(`/vulnwatch:${name}`);

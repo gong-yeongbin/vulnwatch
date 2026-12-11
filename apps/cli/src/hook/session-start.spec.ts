@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { DEVICE_CODE, HOOK_LOGIN, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 import { findingsMessage } from './output';
 
@@ -125,5 +125,37 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect(json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
 		expect(err[0]).toContain('https');
 		expect(sent).toEqual([]);
+	});
+
+	describe('/vulnwatch:scan', () => {
+		const scan = (store?: MemoryStore, prompt = '/vulnwatch:scan') =>
+			runHookCommand('user-prompt-submit', { cwd: project, prompt, session_id: 's1' }, { home: join(root, 'home'), cache, store });
+
+		it('lock 전체를 검사해 결과 전부를 막은 프롬프트의 이유로 내고(맨 앞 줄바꿈 없이), 캐시 결과를 새로 쓴다', async () => {
+			const { code, json } = await scan();
+			expect(code).toBe(0);
+			expect(json).toEqual([{ decision: 'block', reason: findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]).slice(1) }]);
+			expect(sent.flat()).toHaveLength(2);
+			expect(await shown()).toEqual([LINE_1]);
+			expect((await scan(undefined, '  /vulnwatch:scan 아무거나')).json[0]!.decision).toBe('block');
+		});
+
+		it('문제가 없으면 없다고, lock이 없으면 없다고, 깨졌으면 건너뜀을 낸다', async () => {
+			await writeLock({ a: '1.0.0' });
+			expect((await scan()).json).toEqual([{ decision: 'block', reason: '✅ vulnwatch: no issues found' }]);
+			await writeFile(join(project, 'package-lock.json'), '{');
+			expect((await scan()).json).toEqual([{ decision: 'block', reason: '검사를 건너뛰었습니다' }]);
+			await rm(join(project, 'package-lock.json'));
+			expect((await scan()).json).toEqual([{ decision: 'block', reason: 'vulnwatch: no lock file in this folder' }]);
+		});
+
+		it('로그인 전이면 링크를, 서버 장애면 건너뜀을 내고 캐시를 고치지 않는다', async () => {
+			expect((await scan(new MemoryStore())).json).toEqual([{ decision: 'block', reason: LOGIN_LINK }]);
+			server.use(http.post(`${SERVER}/oauth/device/code`, () => new HttpResponse(null, { status: 500 })));
+			expect((await scan(new MemoryStore())).json[0]!.reason).toContain('서버에 닿지 못해');
+			server.use(http.post(`${SERVER}/api/check`, () => new HttpResponse(null, { status: 500 })));
+			expect((await scan()).json).toEqual([{ decision: 'block', reason: '검사를 건너뛰었습니다' }]);
+			expect(await readCacheFile(cache)).toBeNull();
+		});
 	});
 });
