@@ -7,6 +7,7 @@ export default defineConfig({
 		globals: true,
 		environment: 'node',
 		include: ['test/**/*.e2e-spec.ts'],
+		globalSetup: ['./test/global-setup.ts'],
 		setupFiles: ['./test/setup.ts'],
 		// e2e는 앱을 실제로 띄운다 — 포트·DB를 공유하므로 병렬 실행하지 않는다.
 		fileParallelism: false,

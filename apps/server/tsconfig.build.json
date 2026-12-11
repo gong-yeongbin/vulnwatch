@@ -4,5 +4,5 @@
 		"rootDir": "./src",
 		"tsBuildInfoFile": "./dist/tsconfig.build.tsbuildinfo"
 	},
-	"exclude": ["node_modules", "dist", "test", "vitest.config.mts", "vitest.e2e.config.mts", "prisma.config.ts", "prisma", "**/*.spec.ts"]
+	"exclude": ["node_modules", "dist", "test", "vitest.config.mts", "vitest.e2e.config.mts", "prisma.config.ts", "prisma.test.config.ts", "prisma", "**/*.spec.ts"]
 }

@@ -7,8 +7,10 @@ export default defineConfig({
 		globals: true,
 		environment: 'node',
 		include: ['src/**/*.spec.ts'],
+		// vulnwatch_test database를 만들고 마이그레이션한다(test/global-setup.ts)
+		globalSetup: ['./test/global-setup.ts'],
 		setupFiles: ['./test/setup.ts'],
-		// adapters 통합 테스트가 같은 vulnwatch database의 테이블(vulnerabilities)을 비우고 쓴다. 파일끼리 섞이지 않게 차례로 돈다
+		// adapters 통합 테스트가 같은 vulnwatch_test database의 테이블(vulnerabilities)을 비우고 쓴다. 파일끼리 섞이지 않게 차례로 돈다
 		fileParallelism: false,
 		coverage: {
 			provider: 'v8',

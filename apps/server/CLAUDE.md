@@ -56,8 +56,10 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - **Valkey 키는 모두 `vulnwatch:` 접두사.** 운영에서 다른 서비스와 같은 Valkey를 쓸 수 있어서다. 접두사 없는 키를 만들지 않고,
   `FLUSHDB`·`FLUSHALL`을 쓰지 않는다. 지울 때는 `vulnwatch:` 접두사로 SCAN해 지운다.
 - **DB는 vulnwatch 전용.** `DATABASE_URL`은 `vulnwatch` database를 가리킨다(로컬·CI는 `postgres` 슈퍼유저로 접속).
-  테스트는 `test/setup.ts`가 `DATABASE_URL`을 vulnwatch database로, `REDIS_URL`을 Valkey 1번으로 항상 덮어쓴다
-  (로컬 개발 서버는 0번). 셸이나 CI job env에 다른 값이 있어도 테스트가 그쪽으로 가지 않게 하기 위해서다.
+  테스트는 `test/setup.ts`가 `DATABASE_URL`을 테스트 전용 `vulnwatch_test` database로, `REDIS_URL`을 Valkey 1번으로 항상 덮어쓴다
+  (로컬 개발 서버는 `vulnwatch` database와 0번). `test/global-setup.ts`가 테스트 시작 때 `vulnwatch_test`가 없으면 만들고
+  `prisma.test.config.ts`(.env를 읽지 않는다)로 마이그레이션한다. 셸이나 CI job env에 다른 값이 있어도 테스트가 그쪽으로 가지 않게 하고,
+  `pnpm test`가 개발 데이터(OSV 적재·서명 키·사용자)를 건드리지 않게 하기 위해서다.
 - **Prisma 생성 클라이언트는 `src/generated/prisma`.** 생성 파일은 git·coverage·eslint에서 제외돼 있다. import는 `@/generated/prisma/client`.
 - 로컬 포트는 3002(`.env.example`).
 
@@ -74,7 +76,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - OAuth 클라이언트는 마이그레이션이 넣는 CLI 클라이언트 `vulnwatch-cli`(device_code·refresh_token) 하나다.
 - Google 클라이언트는 vulnwatch 전용이다. 콘솔에 `<VULNWATCH_PUBLIC_URL>/auth/google/callback`을 승인된 redirect URI로 등록한다.
 - 테스트: 서비스 유닛은 `test/fakes.ts`의 메모리 저장소, Google은 `test/google.ts`(테스트 RSA 키 + msw), e2e 로그인 우회는 `test/auth.ts`의 `signIn`.
-  `oauth.integration.spec.ts`는 로컬 vulnwatch database의 `signing_keys`를 비운다(서버가 다음 기동 때 새로 만든다).
+  `oauth.integration.spec.ts`는 `vulnwatch_test`의 `signing_keys`를 비운다.
 
 ## 로컬 DB
 
@@ -88,5 +90,4 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter vulnwatch-server build && pnpm --filter vulnwatch-server import-osv`.
   그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분을 받는다(Valkey 락 `vulnwatch:lock:collect`).
 - EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → 존재하지 않음 → 의심 → 취약이고, 취약끼리는 GHSA 심각도 순(`check/domain/finding.ts`).
-- `src/modules/collect/adapters/*.spec.ts` 중 통합 테스트는 로컬 vulnwatch database의 vulnerabilities를 비우고 쓴다.
-  `pnpm test` 뒤에는 실데이터가 fixture로 바뀌어 있다.
+- 통합·e2e 테스트는 `vulnwatch_test` database의 테이블(vulnerabilities 등)을 비우고 쓴다. 개발 database(`vulnwatch`)의 적재 데이터는 그대로다.
