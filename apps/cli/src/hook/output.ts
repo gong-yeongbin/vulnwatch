@@ -8,16 +8,15 @@ import type { HookEvent } from './hook';
 const EVENT_NAMES: Record<HookEvent, string> = {
 	'session-start': 'SessionStart',
 	'user-prompt-submit': 'UserPromptSubmit',
-	'pre-tool-use': 'PreToolUse',
-	'post-tool-use': 'PostToolUse',
+	'file-changed': 'FileChanged',
 };
 
-// 캐시 (b)에 넣는 결과 키: [판정, 패키지, 버전, ID]의 JSON(버전 범위에 |가 들어갈 수 있어 구분 문자를 쓰지 않는다)
+// 결과 키: [판정, 패키지, 버전, ID]의 JSON(버전 범위에 |가 들어갈 수 있어 구분 문자를 쓰지 않는다)
 export const findingKey = (finding: Finding): string => JSON.stringify([finding.verdict, finding.package, finding.version ?? '', finding.id ?? '']);
 
-// 이름 규칙에 어긋난 항목은 버리고(서버 응답을 믿지 않는다), 이미 알린 키와 같은 결과 중복도 뺀다
-export function unreported(findings: Finding[], reported: ReadonlySet<string>): Finding[] {
-	const seen = new Set(reported);
+// 이름 규칙에 어긋난 항목은 버리고(서버 응답·캐시 파일을 믿지 않는다), 같은 결과 중복도 뺀다
+export function validFindings(findings: Finding[]): Finding[] {
+	const seen = new Set<string>();
 	return findings.filter((finding) => {
 		const key = findingKey(finding);
 		if (!isValidNpmName(finding.package) || seen.has(key)) return false;
@@ -26,17 +25,28 @@ export function unreported(findings: Finding[], reported: ReadonlySet<string>): 
 	});
 }
 
-// 결과 줄은 formatFinding(판정·패키지@버전·ID·심각도·fixed=)만. Claude에는 additionalContext, 사용자에게는 systemMessage
+// Claude(additionalContext)에는 formatFinding 줄(판정·패키지@버전·ID·심각도·fixed=)만,
+// 사용자(systemMessage)에는 같은 필드로 만든 읽기 쉬운 경고(색은 ANSI SGR. 평소 흐리게 보여 눈에 띄게 한다)
 export function findingsOutput(event: HookEvent, findings: Finding[]): string {
-	const text = findings.map(formatFinding).join('\n');
-	return JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: EVENT_NAMES[event], additionalContext: text } });
+	const context = findings.map(formatFinding).join('\n');
+	return JSON.stringify({ systemMessage: findingsMessage(findings), hookSpecificOutput: { hookEventName: EVENT_NAMES[event], additionalContext: context } });
 }
 
-// PreToolUse 차단. 이유도 정해진 필드의 줄뿐이다
-export function denyOutput(findings: Finding[]): string {
-	return JSON.stringify({
-		hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: findings.map(formatFinding).join('\n') },
+const RED = '\u001b[1;31m';
+const YELLOW = '\u001b[1;33m';
+const RESET = '\u001b[0m';
+
+// 사용자에게 보이는 경고. 서버가 준 값만 clean을 거친다(줄 전체에 걸면 색 코드의 ESC까지 지워진다)
+export function findingsMessage(findings: Finding[]): string {
+	const lines = findings.map((f) => {
+		const [pkg, version, id, severity, fixed] = [f.package, f.version, f.id, f.severity, f.fixed].map((v) => (v === null ? null : clean(v)));
+		const name = `${pkg}@${version ?? '모든 버전'}`;
+		if (f.verdict === 'malicious') return `  ${RED}🚨 악성 ${name}${id ? ` (${id})` : ''}${RESET}`;
+		const detail = [id, severity].filter(Boolean).join(', ');
+		return `  ${YELLOW}🔸 취약 ${name}${detail ? ` (${detail})` : ''} — ${fixed ? `${fixed} 이상으로 올리세요` : '수정 버전 없음'}${RESET}`;
 	});
+	// 맨 앞 줄바꿈: Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄에서 경고가 시작되게
+	return ['', `${RED}⚠️  vulnwatch: 문제 있는 패키지 ${findings.length}개${RESET}`, ...lines].join('\n');
 }
 
 // 건너뜀·로그인 안내는 사용자에게만

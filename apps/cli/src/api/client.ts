@@ -55,7 +55,8 @@ export async function checkPackages(packages: PackageRef[], serverUrl: string, a
 const VERDICTS = new Set(['malicious', 'vulnerable']);
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-function toFindings(body: unknown): Finding[] | null {
+// 서버 응답 { results: [...] }(캐시 pending도 같은 형식으로 읽는다). 하나라도 형식이 틀리면 null
+export function toFindings(body: unknown): Finding[] | null {
 	const results = (body as { results?: unknown } | null)?.results;
 	if (!Array.isArray(results)) return null;
 	const findings: Finding[] = [];

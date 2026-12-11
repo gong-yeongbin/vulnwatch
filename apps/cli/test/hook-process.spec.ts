@@ -38,7 +38,7 @@ describe('훅 프로세스 fail-open (T98)', () => {
 	});
 
 	it(
-		'pre-tool-use는 9초 안에 종료 코드 0, stdout은 건너뜀 한 줄',
+		'file-changed는 9초 안에 종료 코드 0, stdout은 건너뜀 한 줄',
 		async () => {
 			const url = `http://localhost:${port}`;
 			const home = join(dir, 'home');
@@ -50,12 +50,12 @@ describe('훅 프로세스 fail-open (T98)', () => {
 			await writeFile(join(home, '.config', 'vulnwatch', 'credentials.json'), JSON.stringify(credentials), { mode: 0o600 });
 
 			const started = Date.now();
-			const child = spawn(process.execPath, [join(dir, 'vulnwatch.mjs'), 'hook', 'pre-tool-use'], {
+			const child = spawn(process.execPath, [join(dir, 'vulnwatch.mjs'), 'hook', 'file-changed'], {
 				env: { HOME: home, XDG_CACHE_HOME: join(dir, 'cache'), VULNWATCH_URL: url },
 			});
 			let stdout = '';
 			child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-			child.stdin.end(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm i lodash' }, cwd: project }));
+			child.stdin.end(JSON.stringify({ hook_event_name: 'FileChanged', file_path: join(project, 'package-lock.json'), event: 'change', cwd: project }));
 			const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
 
 			expect(Date.now() - started).toBeLessThan(9000);

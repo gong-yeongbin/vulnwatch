@@ -18,7 +18,7 @@ describe('로컬 캐시 (T154)', () => {
 	});
 	afterEach(() => rm(root, { recursive: true, force: true }));
 
-	const cache = () => ({ checked: new Set(['lodash@4.17.20', 'a@^1.0.0']), reported: new Set(['vulnerable|lodash|4.17.20|GHSA-1']) });
+	const cache = () => ({ checked: new Set(['lodash@4.17.20', 'a@^1.0.0']), findings: [{ verdict: 'vulnerable' as const, package: 'lodash', version: '4.17.20', id: 'GHSA-1', severity: null, fixed: null }] });
 
 	async function expectPrivate(path: string) {
 		expect((await stat(path)).mode & 0o777).toBe(0o600);
@@ -50,12 +50,20 @@ describe('로컬 캐시 (T154)', () => {
 		expect((await readdir(join(home, '.cache', 'vulnwatch'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
 	});
 
-	it.each(['{', '[]', '{"__proto__":{}}', '{"checked":[1],"reported":[]}', 'null'])('깨진 캐시 %s는 없는 것으로 읽는다', async (text) => {
+	it.each(['{', '[]', '{"__proto__":{}}', '{"checked":[1],"reported":[]}', '{"checked":[],"findings":["x"]}', '{"checked":[],"findings":[{"verdict":"bad","package":"a"}]}', 'null'])('깨진 캐시 %s는 없는 것으로 읽는다', async (text) => {
 		const path = await cachePath(project, {}, home);
 		await mkdir(join(path, '..'), { recursive: true });
 		await writeFile(path, text);
 
 		expect(await loadCache(path)).toBeNull();
+	});
+
+	it('findings가 없는 이전 형식(reported·pending)은 빈 목록으로 읽는다', async () => {
+		const path = await cachePath(project, {}, home);
+		await mkdir(join(path, '..'), { recursive: true });
+		await writeFile(path, '{"checked":["a@1.0.0"],"reported":["x"],"pending":[]}');
+
+		expect(await loadCache(path)).toEqual({ checked: new Set(['a@1.0.0']), findings: [] });
 	});
 
 	it('캐시 파일이 없으면 null', async () => {

@@ -15,7 +15,7 @@ async function hook(event: string | undefined, stdin: string) {
 
 describe('vulnwatch hook 입력과 대상 (T155)', () => {
 	it.each(['{', '', '[]', 'null', '{"cwd": 1}', '{"cwd": "relative/dir"}'])('깨진 입력 %j은 대상이 아니다', async (stdin) => {
-		for (const event of ['session-start', 'pre-tool-use', 'post-tool-use']) {
+		for (const event of ['session-start', 'file-changed']) {
 			expect(await hook(event, stdin)).toEqual({ code: 0, err: [], handled: [] });
 		}
 	});
@@ -26,31 +26,32 @@ describe('vulnwatch hook 입력과 대상 (T155)', () => {
 	});
 
 	it.each([
-		['pre-tool-use', { tool_name: 'Read', tool_input: { file_path: '/x/package.json' } }],
-		['pre-tool-use', { tool_name: 'Bash', tool_input: { command: 'ls' } }],
-		['pre-tool-use', { tool_name: 'Bash', tool_input: { command: 'npm install' } }],
-		['pre-tool-use', { tool_name: 'Bash' }],
-		['post-tool-use', { tool_name: 'Edit', tool_input: { file_path: '/x/README.md' } }],
-		['post-tool-use', { tool_name: 'Edit', tool_input: { file_path: 'package.json' } }],
-		['post-tool-use', { tool_name: 'Read', tool_input: { file_path: '/x/package.json' } }],
-	])('%s %j은 대상이 아니다(서버 호출 없이 출력 없음)', async (event, extra) => {
-		expect(await hook(event, input(extra))).toEqual({ code: 0, err: [], handled: [] });
+		{ file_path: '/x/README.md', event: 'change' },
+		{ file_path: '/x/bun.lockb', event: 'change' },
+		{ file_path: 'package.json', event: 'change' },
+		{ file_path: '/x/package.json', event: 'unlink' },
+		{ file_path: '/x/pnpm-lock.yaml', event: 'unlink' },
+		{ file_path: '/x/package.json' },
+		{ file_path: 3, event: 'change' },
+		{ event: 'change' },
+	])('file-changed %j은 대상이 아니다(서버 호출 없이 출력 없음)', async (extra) => {
+		expect(await hook('file-changed', input(extra))).toEqual({ code: 0, err: [], handled: [] });
 	});
 
-	it('대상이면 이벤트와 대상을 넘긴다', async () => {
+	it('대상이면 이벤트와 대상을 넘긴다. file-changed는 바뀐 파일의 폴더가 기준이다', async () => {
 		expect((await hook('session-start', input())).handled).toEqual([['session-start', { kind: 'session-start', dir: CWD }]]);
-		expect((await hook('pre-tool-use', input({ tool_name: 'Bash', tool_input: { command: 'npm i lodash@4.17.20' } }))).handled).toEqual([
-			['pre-tool-use', { kind: 'pre-install', dir: CWD, packages: [{ name: 'lodash', version: '4.17.20' }] }],
-		]);
-		for (const tool_name of ['Edit', 'Write']) {
-			expect((await hook('post-tool-use', input({ tool_name, tool_input: { file_path: '/x/pkg/package.json' } }))).handled).toEqual([
-				['post-tool-use', { kind: 'package-json', dir: '/x/pkg', file: '/x/pkg/package.json' }],
+		for (const event of ['change', 'add']) {
+			expect((await hook('file-changed', input({ file_path: '/x/pkg/package.json', event }))).handled).toEqual([
+				['file-changed', { kind: 'package-json', dir: '/x/pkg', file: '/x/pkg/package.json' }],
 			]);
+		}
+		for (const name of ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']) {
+			expect((await hook('file-changed', input({ file_path: `/x/pkg/${name}`, event: 'change' }))).handled).toEqual([['file-changed', { kind: 'lock', dir: '/x/pkg' }]]);
 		}
 	});
 
-	it('알 수 없는 이벤트는 stderr 한 줄, stdout 없음, 종료 코드 0', async () => {
-		for (const event of ['nope', undefined]) {
+	it('알 수 없는 이벤트(지운 pre-tool-use·post-tool-use 포함)는 stderr 한 줄, stdout 없음, 종료 코드 0', async () => {
+		for (const event of ['nope', 'pre-tool-use', 'post-tool-use', undefined]) {
 			const result = await hook(event, input());
 			expect(result.code).toBe(0);
 			expect(result.err).toHaveLength(1);
@@ -58,20 +59,14 @@ describe('vulnwatch hook 입력과 대상 (T155)', () => {
 		}
 	});
 
-	it('입력의 필요한 필드만 읽고 위험 키는 버린다', () => {
-		expect(parseHookInput(input({ tool_name: 'Bash', tool_input: { command: 'ls', __proto__: { x: 1 } }, extra: 1 }))).toEqual({
+	it('입력의 필요한 필드만 읽는다', () => {
+		expect(parseHookInput(input({ file_path: '/x/package.json', event: 'change', tool_name: 'Bash', __proto__: { x: 1 }, extra: 1 }))).toEqual({
 			cwd: CWD,
-			tool_name: 'Bash',
-			tool_input: { command: 'ls' },
 			prompt: '',
 			session_id: '',
+			file_path: '/x/package.json',
+			event: 'change',
 		});
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Write', tool_input: { file_path: 3 }, prompt: '', session_id: '' })).toBeNull();
-	});
-
-	it('post-tool-use Bash는 npm 설치·업데이트 명령일 때만 cwd가 대상이다', () => {
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: { command: 'npm ci' }, prompt: '', session_id: '' })).toEqual({ kind: 'post-install', dir: CWD });
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: { command: 'npm test' }, prompt: '', session_id: '' })).toBeNull();
-		expect(targetOf('post-tool-use', { cwd: CWD, tool_name: 'Bash', tool_input: {}, prompt: '', session_id: '' })).toBeNull();
+		expect(targetOf('file-changed', { cwd: CWD, prompt: '', session_id: '', file_path: null, event: 'change' })).toBeNull();
 	});
 });

@@ -139,7 +139,7 @@ describe('재발급 파일 잠금 (T167)', () => {
 		const project = join(home, 'hook-project');
 		await mkdir(project, { recursive: true });
 		await writeFile(join(project, 'package-lock.json'), lockText({ lodash: '4.17.20' }));
-		return runHookCommand('post-tool-use', { cwd: project, tool_name: 'Bash', tool_input: { command: 'npm i lodash' } }, { home, cache: join(home, 'cache'), store, env: { VULNWATCH_URL: SERVER } });
+		return runHookCommand('file-changed', { cwd: project, file_path: join(project, 'package-lock.json'), event: 'change' }, { home, cache: join(home, 'cache'), store, env: { VULNWATCH_URL: SERVER } });
 	};
 
 	it(

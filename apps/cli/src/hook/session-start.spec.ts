@@ -6,6 +6,7 @@ import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
 import { DEVICE_CODE, HOOK_LOGIN, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
+import { findingsMessage } from './output';
 
 type Sent = { name: string; version?: string };
 const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21' });
@@ -49,39 +50,47 @@ describe('SessionStart 훅 (T100, T156)', () => {
 	});
 	afterAll(() => server.close());
 
-	it('새 결과만 낸다: 첫 실행, 반복, 새 ID, 버전 바뀜과 되돌림, lock 없음·깨짐', async () => {
+	const prompt = () => runHookCommand('user-prompt-submit', { cwd: project, prompt: 'hi', session_id: 's1' }, { home: join(root, 'home'), cache });
+	const shown = async () => (await prompt()).json.map((j) => j.hookSpecificOutput?.additionalContext);
+
+	it('결과는 내지 않고 캐시에 새로 쓴다(프롬프트가 보인다): 첫 실행, 반복, 새 ID, 버전 바뀜과 되돌림, lock 없음·깨짐', async () => {
 		// (1) 캐시 없이
 		const first = await start();
-		expect(first.code).toBe(0);
-		expect(first.json).toEqual([{ systemMessage: LINE_1, hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: LINE_1 } }]);
+		expect(first).toMatchObject({ code: 0, out: [] });
 		expect(sent.flat()).toEqual([
 			{ name: 'lodash', version: '4.17.20' },
 			{ name: 'a', version: '1.0.0' },
 		]);
 		expect(new Set((await readCacheFile(cache))?.checked)).toEqual(new Set(['lodash@4.17.20', 'a@1.0.0', 'lodash@^4.17.0', 'a@^1.0.0']));
+		const prompted = await prompt();
+		expect(prompted.json).toEqual([{ systemMessage: findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]), hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: LINE_1 } }]);
 
-		// (2) 같은 입력: 다시 보내지만 출력 없음
+		// (2) 같은 입력: 다시 보내고 같은 결과(겹치지 않음)
 		sent.length = 0;
 		expect((await start()).out).toEqual([]);
 		expect(sent.flat()).toHaveLength(2);
+		expect(await shown()).toEqual([LINE_1]);
 
-		// (3) 새 ID만
+		// (3) 새 ID가 더해진다
 		ids = ['GHSA-35jh-r3h4-6jhm', 'GHSA-test-0002'];
-		expect((await start()).json.map((j) => j.systemMessage)).toEqual([LINE_2]);
+		await start();
+		expect(await shown()).toEqual([`${LINE_1}\n${LINE_2}`]);
 
-		// (4) 4.17.21로 바뀌면 (b)에서 지워지고, 되돌리면 두 줄이 다시 나온다
+		// (4) 4.17.21로 바뀌면 결과가 없어지고, 되돌리면 다시 나온다
 		await writeLock({ lodash: '4.17.21', a: '1.0.0' });
-		expect((await start()).out).toEqual([]);
-		expect((await readCacheFile(cache))?.reported).toEqual([]);
+		await start();
+		expect((await readCacheFile(cache))?.findings).toEqual([]);
+		expect((await prompt()).out).toEqual([]);
 		await writeLock({ lodash: '4.17.20', a: '1.0.0' });
-		expect((await start()).json.map((j) => j.systemMessage)).toEqual([`${LINE_1}\n${LINE_2}`]);
+		await start();
+		expect(await shown()).toEqual([`${LINE_1}\n${LINE_2}`]);
 		const after4 = await readCacheFile(cache);
 
 		// (5) lock 없음: 출력·요청 없음
 		sent.length = 0;
 		await rm(join(project, 'package-lock.json'));
 		expect((await start()).out).toEqual([]);
-		// (6) 깨진 lock·크기 초과: 건너뜀 한 줄, 요청 없음
+		// (6) 깨진 lock·크기 초과: 건너뜀 한 줄, 요청 없음, 캐시 그대로
 		await writeFile(join(project, 'package-lock.json'), '{');
 		expect((await start()).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
 		await writeFile(join(project, 'package-lock.json'), Buffer.alloc(MAX_LOCK_BYTES + 1, 0x20));

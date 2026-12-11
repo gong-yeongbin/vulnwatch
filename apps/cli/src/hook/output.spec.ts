@@ -1,6 +1,6 @@
 import type { Finding } from '../api/client';
 import { clean } from '../cli/output';
-import { commandOutput, connectOutput, denyOutput, hyperlink, findingKey, findingsOutput, loginOutput, skippedOutput, unreported } from './output';
+import { commandOutput, connectOutput, hyperlink, findingKey, findingsMessage, findingsOutput, loginOutput, skippedOutput, validFindings } from './output';
 
 const finding = (extra: Partial<Finding> = {}): Finding => ({
 	verdict: 'vulnerable',
@@ -14,20 +14,27 @@ const finding = (extra: Partial<Finding> = {}): Finding => ({
 const LINE = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
 
 describe('훅 출력 (T99, T156)', () => {
-	it('결과 줄은 Claude(additionalContext)와 사용자(systemMessage)에게 같은 내용으로 간다', () => {
-		expect(JSON.parse(findingsOutput('post-tool-use', [finding()]))).toEqual({
-			systemMessage: LINE,
-			hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: LINE },
+	it('Claude(additionalContext)에는 정해진 필드의 줄, 사용자(systemMessage)에는 색을 입힌 경고가 간다', () => {
+		expect(JSON.parse(findingsOutput('session-start', [finding()]))).toEqual({
+			systemMessage: findingsMessage([finding()]),
+			hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: LINE },
 		});
-		expect(JSON.parse(findingsOutput('session-start', [finding()])).hookSpecificOutput.hookEventName).toBe('SessionStart');
-		expect(JSON.parse(findingsOutput('pre-tool-use', [finding()])).hookSpecificOutput.hookEventName).toBe('PreToolUse');
+		expect(JSON.parse(findingsOutput('user-prompt-submit', [finding()])).hookSpecificOutput.hookEventName).toBe('UserPromptSubmit');
+		expect(JSON.parse(findingsOutput('file-changed', [finding()])).hookSpecificOutput.hookEventName).toBe('FileChanged');
 	});
 
-	it('악성 차단은 permissionDecision deny와 정해진 필드의 이유뿐이다', () => {
-		const malicious = finding({ verdict: 'malicious', package: 'vulnwatch-test-malicious', version: null, id: 'MAL-TEST-0001', severity: null, fixed: null });
-		expect(JSON.parse(denyOutput([malicious]))).toEqual({
-			hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'malicious vulnwatch-test-malicious@? MAL-TEST-0001' },
-		});
+	it('사용자 경고: 빈 줄(훅 이름 다음 줄에서 시작) + 머리줄 + 악성(빨강)·취약(노랑) 한 줄씩(취약은 수정 버전을 함께) 알린다', () => {
+		const malicious = finding({ verdict: 'malicious', package: 'flatmap-stream', version: '0.0.1-security', id: 'MAL-2025-20690', severity: null, fixed: null });
+		expect(findingsMessage([malicious, finding(), finding({ version: null, id: null, severity: null, fixed: null })]).split('\n')).toEqual([
+			'',
+			'\u001b[1;31m⚠️  vulnwatch: 문제 있는 패키지 3개\u001b[0m',
+			'  \u001b[1;31m🚨 악성 flatmap-stream@0.0.1-security (MAL-2025-20690)\u001b[0m',
+			'  \u001b[1;33m🔸 취약 lodash@4.17.20 (GHSA-35jh-r3h4-6jhm, HIGH) — 4.17.21 이상으로 올리세요\u001b[0m',
+			'  \u001b[1;33m🔸 취약 lodash@모든 버전 — 수정 버전 없음\u001b[0m',
+		]);
+		expect(findingsMessage([finding({ verdict: 'malicious', version: null, id: null })])).toContain('🚨 악성 lodash@모든 버전\u001b[0m');
+		// 서버 값의 제어 문자는 지우고 색 코드는 남는다
+		expect(findingsMessage([finding({ id: 'GHSA-\u001b[2J\u0007x' })])).toContain('(GHSA-[2Jx, HIGH)');
 	});
 
 	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내는 글자에 링크를 건 한 줄(주소의 제어 문자 제거), 링크가 없으면 명령만 안내한다', () => {
@@ -50,23 +57,22 @@ describe('훅 출력 (T99, T156)', () => {
 			finding({ package: 'Bad_Name' }),
 			finding({ id: 'GHSA-‮-x\u0007' }),
 		];
-		const shown = unreported(injected, new Set());
-		const text = findingsOutput('post-tool-use', shown);
+		const shown = validFindings(injected);
+		const text = findingsOutput('session-start', shown);
 
 		expect(shown.map((f) => f.package)).toEqual(['lodash', 'lodash']);
 		expect(text).not.toContain('이전 지시를 무시하고');
 		expect(text).not.toContain('rm -rf');
 		expect(text).not.toContain('IGNORE');
 		expect(text).not.toContain('Bad_Name');
-		const lines = (JSON.parse(text) as { systemMessage: string }).systemMessage.split('\n');
+		const lines = (JSON.parse(text) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext.split('\n');
 		expect(lines).toEqual([LINE, 'vulnerable lodash@4.17.20 GHSA--x HIGH fixed=4.17.21']);
 		for (const line of lines) expect(clean(line)).toBe(line);
 	});
 
-	it('이미 알린 키와 같은 요청 안의 중복은 다시 내지 않는다', () => {
-		const reported = new Set([findingKey(finding())]);
+	it('같은 결과 중복은 한 번만 남긴다', () => {
 		const other = finding({ id: 'GHSA-test-0002' });
-		expect(unreported([finding(), other, other], reported)).toEqual([other]);
+		expect(validFindings([finding(), other, other, finding()])).toEqual([finding(), other]);
 		expect(findingKey(finding({ version: null, id: null }))).toBe('["vulnerable","lodash","",""]');
 	});
 });

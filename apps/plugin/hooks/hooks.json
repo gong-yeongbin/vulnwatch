@@ -11,16 +11,10 @@
 				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook user-prompt-submit", "timeout": 10 }]
 			}
 		],
-		"PreToolUse": [
+		"FileChanged": [
 			{
-				"matcher": "Bash",
-				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook pre-tool-use", "timeout": 10 }]
-			}
-		],
-		"PostToolUse": [
-			{
-				"matcher": "Edit|Write|Bash",
-				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook post-tool-use", "timeout": 10 }]
+				"matcher": "package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock",
+				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook file-changed", "timeout": 10 }]
 			}
 		]
 	}

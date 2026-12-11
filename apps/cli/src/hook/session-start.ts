@@ -1,14 +1,14 @@
 import { join } from 'node:path';
-import { cachePath, emptyCache, loadCache, saveCache } from '../cache';
-import { readLimited, safeJsonParse } from '../io/safe-read';
+import { type Cache, cachePath, emptyCache, loadCache, saveCache } from '../cache';
+import type { Finding } from '../api/client';
+import { readLimited } from '../io/safe-read';
 import { readLockFile, refKey } from '../lock';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
 import { checkOrNotify, type HookContext } from './check';
-import type { HookEvent } from './hook';
 import { clean } from '../cli/output';
 import { status } from '../cli/status';
-import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, unreported } from './output';
+import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, validFindings } from './output';
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
@@ -17,8 +17,21 @@ async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
 	return parsed?.ok ? parsed.packages : [];
 }
 
-// SessionStart: cwd의 lock 전체를 매번 검사하고 아직 알리지 않은 결과만 낸다. event는 결과를 낼 훅 이름(연동 직후 UserPromptSubmit이 대신 부른다)
-export async function sessionStart(dir: string, ctx: HookContext, event: HookEvent = 'session-start'): Promise<void> {
+// (a)를 지금 lock 전체 + package.json 항목으로 새로 쓰고, findings에서 이제 (a)에 없는 이름@버전의 결과는 지운다.
+// SessionStart와 lock이 바뀐 FileChanged가 쓴다
+export async function syncToLock(cache: Cache, dir: string, lockPackages: PackageRef[]): Promise<void> {
+	cache.checked = new Set([...lockPackages, ...(await packageJsonRefs(dir))].map(refKey));
+	cache.findings = cache.findings.filter((f) => cache.checked.has(`${f.package}@${f.version ?? ''}`));
+}
+
+// 결과를 더한다. 서버 응답처럼 이름 규칙에 어긋난 항목·중복은 버린다
+export function addFindings(cache: Cache, findings: Finding[]): void {
+	cache.findings = validFindings([...cache.findings, ...findings]);
+}
+
+// SessionStart: cwd의 lock 전체를 매번 검사해 findings를 새로 쓴다. 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
+// 건너뜀·로그인 안내만 낸다(연동 직후 UserPromptSubmit이 대신 부를 때도 같다)
+export async function sessionStart(dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
 	if (lock.status === 'missing') return;
 	if (lock.status === 'unreadable') {
@@ -28,20 +41,18 @@ export async function sessionStart(dir: string, ctx: HookContext, event: HookEve
 	const findings = await checkOrNotify(lock.packages, ctx);
 	if (findings === null) return;
 
-	// 서버가 정상 응답했을 때만 캐시를 고친다. (a)는 lock 전체 + package.json 항목으로 새로 쓰고,
-	// (b)에서 이제 (a)에 없는 이름@버전의 키는 지운다(다시 설치되면 또 알린다)
+	// 서버가 정상 응답했을 때만 캐시를 고친다
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = (await loadCache(path)) ?? emptyCache();
-	cache.checked = new Set([...lock.packages, ...(await packageJsonRefs(dir))].map(refKey));
-	cache.reported = new Set([...cache.reported].filter((key) => cache.checked.has(keyRef(key))));
-	const shown = unreported(findings, cache.reported);
-	for (const finding of shown) cache.reported.add(findingKey(finding));
+	await syncToLock(cache, dir, lock.packages);
+	cache.findings = [];
+	addFindings(cache, findings);
 	await saveCache(path, cache);
-	if (shown.length > 0) ctx.out(findingsOutput(event, shown));
 }
 
 // UserPromptSubmit. /vulnwatch:login·/vulnwatch:status는 여기서 처리하고 프롬프트를 막는다(모델 차례 없음).
-// 그 밖의 프롬프트: 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 연결 안내와 함께 미뤄 둔 세션 시작 검사를 하고,
+// 그 밖의 프롬프트: 캐시의 findings(지금 설치된 문제 패키지)를 매번 보인다(서버 호출 없음).
+// 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 미뤄 둔 세션 시작 검사를 하고 결과(없으면 연결 안내)를 내고,
 // 로그인 전이면 세션마다 처음 한 번 프롬프트를 막고 링크를 보인다(그 뒤로는 새 요청을 만들었을 때만 systemMessage, 이미 안내한 요청이면 조용히).
 // 서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다(주소가 잘못됐을 때 원인을 알 수 있게)
 export async function userPromptSubmit(dir: string, prompt: string, sessionId: string, ctx: HookContext): Promise<void> {
@@ -58,14 +69,26 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 		else if (!started && (await link.firstNotice('unreachable', sessionId).catch(() => false))) ctx.out(unreachableOutput(url));
 		return;
 	}
-	if (token.kind !== 'ok' || !ctx.server.auth.linked) return;
-	// 훅 출력은 JSON 한 번이다. 검사 결과가 나오면 그것을, 없으면 연결 안내를 낸다
+	if (token.kind !== 'ok' || !ctx.server.auth.linked) {
+		await showFindings(dir, ctx);
+		return;
+	}
+	// 훅 출력은 JSON 한 번이다. 세션 시작 검사가 건너뜀·로그인 안내를 냈으면 그것만, 아니면 결과를, 결과도 없으면 연결 안내를 낸다
 	let wrote = false;
-	await sessionStart(dir, { ...ctx, out: (line) => ((wrote = true), ctx.out(line)) }, 'user-prompt-submit');
-	if (!wrote) ctx.out(linkedOutput());
+	await sessionStart(dir, { ...ctx, out: (line) => ((wrote = true), ctx.out(line)) });
+	if (!wrote && !(await showFindings(dir, ctx))) ctx.out(linkedOutput());
 }
 
 type Server = NonNullable<HookContext['server']>;
+
+// 캐시의 findings를 악성 먼저 보인다. 캐시 파일에서 읽으므로 이름 규칙·중복을 다시 거른다. 보였으면 true
+async function showFindings(dir: string, ctx: HookContext): Promise<boolean> {
+	const cache = await loadCache(await cachePath(dir, ctx.env, ctx.home));
+	const shown = validFindings(cache?.findings ?? []).sort((a, b) => Number(b.verdict === 'malicious') - Number(a.verdict === 'malicious'));
+	if (shown.length === 0) return false;
+	ctx.out(findingsOutput('user-prompt-submit', shown));
+	return true;
+}
 
 // 플러그인 명령 이름(입력한 줄 그대로 온다: "/vulnwatch:login" 등)
 function pluginCommand(prompt: string): 'login' | 'status' | null {
@@ -92,10 +115,3 @@ async function statusCommand(server: Server, ctx: HookContext): Promise<void> {
 	if (!(await server.store.load(server.url)) && pending) lines.push(`승인을 기다리는 중: ${loginLinkLine({ ...pending, created: false })}`);
 	ctx.out(commandOutput(lines));
 }
-
-
-// 결과 키(findingKey)의 이름@버전. 읽지 못하는 키는 지워지도록 빈 문자열
-const keyRef = (key: string): string => {
-	const parts = safeJsonParse(key);
-	return Array.isArray(parts) && typeof parts[1] === 'string' && typeof parts[2] === 'string' ? `${parts[1]}@${parts[2]}` : '';
-};

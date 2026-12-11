@@ -6,19 +6,18 @@ const readJson = <T>(...parts: string[]) => JSON.parse(readFileSync(join(ROOT, .
 
 type HookEntry = { matcher: string; hooks: { type: string; command: string; timeout: number }[] };
 type HooksJson = { hooks: Record<string, HookEntry[]> };
-// Claude Code는 matcher를 정규식으로 도구 이름·SessionStart source 전체에 맞춘다
+// Claude Code는 SessionStart matcher를 정규식으로 source 전체에 맞춘다. FileChanged matcher는 |로 나눈 파일 이름 그대로다
 const matches = (matcher: string, value: string) => new RegExp(`^(?:${matcher})$`).test(value);
 
 describe('플러그인 매니페스트·hooks.json (T105)', () => {
 	const { hooks } = readJson<HooksJson>('apps', 'plugin', 'hooks', 'hooks.json');
 
-	it('네 이벤트가 동봉 번들의 hook 명령을 timeout 10으로 부른다', () => {
-		expect(Object.keys(hooks).sort()).toEqual(['PostToolUse', 'PreToolUse', 'SessionStart', 'UserPromptSubmit']);
+	it('세 이벤트가 동봉 번들의 hook 명령을 timeout 10으로 부른다(설치를 막는 PreToolUse는 두지 않는다)', () => {
+		expect(Object.keys(hooks).sort()).toEqual(['FileChanged', 'SessionStart', 'UserPromptSubmit']);
 		for (const [event, arg] of [
 			['SessionStart', 'session-start'],
 			['UserPromptSubmit', 'user-prompt-submit'],
-			['PreToolUse', 'pre-tool-use'],
-			['PostToolUse', 'post-tool-use'],
+			['FileChanged', 'file-changed'],
 		] as const) {
 			expect(hooks[event]).toHaveLength(1);
 			// 플러그인 경로에 공백이 있을 수 있어 따옴표로 감싼다
@@ -26,12 +25,11 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		}
 	});
 
-	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), PreToolUse는 Bash, PostToolUse는 Edit·Write·Bash', () => {
+	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), FileChanged는 package.json과 읽을 수 있는 lock 4종', () => {
 		const matcher = (event: string) => hooks[event]![0]!.matcher;
 		expect(hooks.UserPromptSubmit![0]!.matcher).toBeUndefined();
 		expect(['startup', 'resume', 'clear', 'compact', 'fork'].filter((s) => matches(matcher('SessionStart'), s))).toEqual(['startup', 'resume']);
-		expect(['Bash', 'Edit', 'Write', 'Read'].filter((t) => matches(matcher('PreToolUse'), t))).toEqual(['Bash']);
-		expect(['Bash', 'Edit', 'Write', 'Read', 'MultiEdit'].filter((t) => matches(matcher('PostToolUse'), t))).toEqual(['Bash', 'Edit', 'Write']);
+		expect(matcher('FileChanged').split('|')).toEqual(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']);
 	});
 
 	it('marketplace는 ./apps/plugin을 가리키고 entry 이름이 plugin.json name과 같다', () => {
