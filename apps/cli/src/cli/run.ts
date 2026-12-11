@@ -33,6 +33,8 @@ export type Io = {
 	// hook: 훅 입력(stdin), 캐시·로그인 요청 기본 위치(홈 폴더)
 	stdin: () => Promise<string>;
 	home: string;
+	// hook: 로그인 링크를 기본 브라우저로 연다. 열 수 없는 주소·환경이면 false(main.ts가 io/browser로 연결한다)
+	openUrl: (url: string, serverUrl: string) => boolean;
 };
 
 // 종료 코드를 돌려준다. scan은 검사 결과·장애·잘못된 서버 주소·로그인 필요와 상관없이 0이고(훅에서 0이 아니면 차단이 된다),
@@ -88,7 +90,7 @@ function hookContext(io: Io, deadline: number): HookContext {
 	} catch (error) {
 		io.err((error as Error).message);
 	}
-	return { server, deadline, env: io.env, home: io.home, now: io.now, out: io.out };
+	return { server, deadline, env: io.env, home: io.home, now: io.now, out: io.out, openUrl: io.openUrl };
 }
 
 function parse(argv: string[]) {

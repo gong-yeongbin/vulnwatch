@@ -24,6 +24,7 @@ function io(env: Record<string, string | undefined> = {}, cwd = '/nonexistent-di
 		now: () => NOW,
 		stdin: () => Promise.resolve(''),
 		home: '/nonexistent-home',
+		openUrl: () => false,
 	};
 	return { value, out, err, store };
 }

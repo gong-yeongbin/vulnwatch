@@ -1,6 +1,6 @@
 import type { Finding } from '../api/client';
 import { clean } from '../cli/output';
-import { commandOutput, connectOutput, denyOutput, findingKey, findingsOutput, loginOutput, skippedOutput, unreported } from './output';
+import { commandOutput, connectOutput, denyOutput, hyperlink, findingKey, findingsOutput, loginOutput, skippedOutput, unreported } from './output';
 
 const finding = (extra: Partial<Finding> = {}): Finding => ({
 	verdict: 'vulnerable',
@@ -30,14 +30,16 @@ describe('훅 출력 (T99, T156)', () => {
 		});
 	});
 
-	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내에는 링크와 코드가 들어가고(제어 문자 제거), 링크가 없으면 명령을 안내한다', () => {
+	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내는 글자에 링크를 건 한 줄(주소의 제어 문자 제거), 링크가 없으면 명령만 안내한다', () => {
 		expect(JSON.parse(skippedOutput())).toEqual({ systemMessage: '검사를 건너뛰었습니다' });
-		const login = JSON.parse(loginOutput({ url: 'https://v.example/device?user_code=BCDF-GHJK\u001b[2J', user_code: 'BCDF-GHJK', created: true }));
-		expect(login).toEqual({
-			systemMessage: 'vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. 브라우저에서 https://v.example/device?user_code=BCDF-GHJK[2J 를 열고 코드 BCDF-GHJK 가 맞는지 확인한 뒤 승인하세요',
+		const started = { url: 'https://v.example/device?user_code=BCDF-GHJK\u001b[2J', user_code: 'BCDF-GHJK', created: true };
+		const linked = '\u001b]8;;https://v.example/device?user_code=BCDF-GHJK[2J\u001b\\\u001b[1;4;36mvulnwatch needs authentication...\u001b[0m\u001b]8;;\u001b\\';
+		expect(hyperlink('a', 'https://x.example/\u0007')).toBe('\u001b]8;;https://x.example/\u001b\\a\u001b]8;;\u001b\\');
+		expect(JSON.parse(loginOutput(started))).toEqual({
+			systemMessage: `🔐 ${linked}`,
 		});
+		expect(JSON.parse(connectOutput(started))).toEqual({ systemMessage: `🔐 ${linked}` });
 		expect(JSON.parse(loginOutput(null)).systemMessage).toBe('vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. /vulnwatch:login으로 로그인하세요');
-		expect(JSON.parse(connectOutput(null)).systemMessage).toBe('vulnwatch에 연결하려면 /vulnwatch:login으로 로그인하세요');
 		expect(JSON.parse(commandOutput(['a', 'b']))).toEqual({ decision: 'block', reason: 'a\nb' });
 	});
 

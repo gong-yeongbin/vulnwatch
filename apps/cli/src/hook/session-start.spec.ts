@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { DEVICE_CODE, LOGIN_LINK, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HOOK_LOGIN, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 
 type Sent = { name: string; version?: string };
@@ -104,7 +104,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect(code).toBe(0);
 			expect(json).toHaveLength(1);
 			expect(Object.keys(json[0]!)).toEqual(['systemMessage']);
-			expect(json[0]!.systemMessage).toContain(LOGIN_LINK);
+			expect(json[0]!.systemMessage).toContain(HOOK_LOGIN);
 			expect(json[0]!.systemMessage).not.toMatch(/만료|임박/);
 		}
 		expect(sent).toEqual([]);

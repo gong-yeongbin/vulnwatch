@@ -43,15 +43,28 @@ export function denyOutput(findings: Finding[]): string {
 export const messageOutput = (message: string): string => JSON.stringify({ systemMessage: message });
 export const skippedOutput = (): string => messageOutput(SKIPPED_MESSAGE);
 
-// 로그인 링크 안내. 링크에 코드가 들어 있고, 사용자는 화면의 코드가 같은지 확인한 뒤 승인한다. 요청을 못 만들었으면(서버 장애) 명령을 안내한다
-export const loginLinkLine = (started: Started): string => `브라우저에서 ${clean(started.url)} 를 열고 코드 ${clean(started.user_code)} 가 맞는지 확인한 뒤 승인하세요`;
-const loginHint = (started: Started | null): string => (started ? loginLinkLine(started) : '/vulnwatch:login으로 로그인하세요');
-// 검사를 로그인 때문에 건너뛰었을 때
-export const loginOutput = (started: Started | null): string => messageOutput(`vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. ${loginHint(started)}`);
-// 프롬프트 때 로그인 링크를 새로 만들었을 때
-export const connectOutput = (started: Started | null): string => messageOutput(`vulnwatch에 연결하려면 ${loginHint(started)}`);
+// 로그인 링크 안내. 코드는 링크에 들어 있어 따로 보이지 않는다
+// (남이 보낸 링크를 승인하는 피싱은 서버 승인 화면이 "직접 실행한 것이 맞을 때만 승인"으로 막는다).
+// /vulnwatch:login·status는 주소를 그대로 보인다(링크는 줄 끝에 둬 터미널이 알아보고 클릭할 수 있게)
+export const loginLinkLine = (started: Started): string => `링크를 클릭해 승인하세요: ${clean(started.url)}`;
+// 훅 안내는 한 줄이고 주소 대신 글자에 링크를 건다(터미널 하이퍼링크 OSC 8). 지원하지 않는 터미널은 /vulnwatch:login(주소 표시·브라우저 열기)을 쓴다
+export const hyperlink = (text: string, url: string): string => `\u001b]8;;${clean(url)}\u001b\\${text}\u001b]8;;\u001b\\`;
+// 링크 글자는 굵게·밑줄·하늘색으로 보인다(ANSI SGR. 링크만으로는 터미널에서 잘 보이지 않는다)
+const emphasize = (text: string): string => `\u001b[1;4;36m${text}\u001b[0m`;
+const authLink = (started: Started): string => `🔐 ${hyperlink(emphasize('vulnwatch needs authentication...'), started.url)}`;
+// 검사를 로그인 때문에 건너뛰었을 때. 요청을 못 만들었으면(서버 장애) 명령을 안내한다
+export const loginOutput = (started: Started | null): string =>
+	messageOutput(started ? authLink(started) : 'vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. /vulnwatch:login으로 로그인하세요');
+// 프롬프트 때 로그인 링크를 새로 만들었을 때(이 세션에서 이미 프롬프트를 막고 안내했으면)
+export const connectOutput = (started: Started): string => messageOutput(authLink(started));
 export const linkedOutput = (): string => messageOutput('vulnwatch에 연결했습니다');
+// 아래 둘은 세션마다 처음 한 번 프롬프트를 막고 보인다. systemMessage는 평소 화면에 잘 보이지 않아서다(Ctrl+O 기록 화면)
+// 브라우저는 열지 않는다(링크를 클릭하거나 /vulnwatch:login을 입력하면 열린다)
+export const connectBlockOutput = (started: Started): string => commandOutput([authLink(started)]);
 export const unreachableOutput = (serverUrl: string): string =>
-	messageOutput(`vulnwatch 서버(${clean(serverUrl)})에 연결하지 못해 로그인을 시작하지 못했습니다. 네트워크와 VULNWATCH_URL을 확인하세요`);
+	commandOutput([
+		`vulnwatch 서버(${clean(serverUrl)})에 연결하지 못해 로그인을 시작하지 못했습니다. 네트워크와 VULNWATCH_URL을 확인하세요.`,
+		'프롬프트를 다시 보내면 vulnwatch 없이 진행합니다(이 세션에서는 다시 막지 않습니다).',
+	]);
 // 플러그인 명령(/vulnwatch:login 등)을 훅이 처리했을 때. 프롬프트를 막아 모델 차례 없이 이유(안내)만 사용자에게 보인다
 export const commandOutput = (lines: string[]): string => JSON.stringify({ decision: 'block', reason: lines.join('\n') });

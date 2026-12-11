@@ -8,7 +8,7 @@ import { checkOrNotify, type HookContext } from './check';
 import type { HookEvent } from './hook';
 import { clean } from '../cli/output';
 import { status } from '../cli/status';
-import { commandOutput, connectOutput, unreachableOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, unreported } from './output';
+import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, unreported } from './output';
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
@@ -42,8 +42,8 @@ export async function sessionStart(dir: string, ctx: HookContext, event: HookEve
 
 // UserPromptSubmit. /vulnwatch:login·/vulnwatch:status는 여기서 처리하고 프롬프트를 막는다(모델 차례 없음).
 // 그 밖의 프롬프트: 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 연결 안내와 함께 미뤄 둔 세션 시작 검사를 하고,
-// 아직 요청이 없거나 만료됐으면 새로 만들어 링크를 안내한다(이미 안내한 요청이면 조용히 넘어간다).
-// 서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 알린다(주소가 잘못됐을 때 원인을 알 수 있게)
+// 로그인 전이면 세션마다 처음 한 번 프롬프트를 막고 링크를 보인다(그 뒤로는 새 요청을 만들었을 때만 systemMessage, 이미 안내한 요청이면 조용히).
+// 서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다(주소가 잘못됐을 때 원인을 알 수 있게)
 export async function userPromptSubmit(dir: string, prompt: string, sessionId: string, ctx: HookContext): Promise<void> {
 	if (!ctx.server) return;
 	const command = pluginCommand(prompt);
@@ -51,9 +51,11 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 	if (command === 'status') return statusCommand(ctx.server, ctx);
 	const token = await ctx.server.auth.accessToken();
 	if (token.kind === 'login') {
-		const started = await ctx.server.link.start().catch(() => null);
-		if (started?.created) ctx.out(connectOutput(started));
-		else if (!started && (await ctx.server.link.firstUnreachableNotice(sessionId).catch(() => false))) ctx.out(unreachableOutput(ctx.server.url));
+		const { link, url } = ctx.server;
+		const started = await link.start().catch(() => null);
+		if (started && (await link.firstNotice('login', sessionId).catch(() => false))) ctx.out(connectBlockOutput(started));
+		else if (started?.created) ctx.out(connectOutput(started));
+		else if (!started && (await link.firstNotice('unreachable', sessionId).catch(() => false))) ctx.out(unreachableOutput(url));
 		return;
 	}
 	if (token.kind !== 'ok' || !ctx.server.auth.linked) return;
@@ -79,6 +81,7 @@ async function loginCommand(server: Server, ctx: HookContext): Promise<void> {
 		return;
 	}
 	const started = await server.link.start().catch(() => null);
+	if (started) ctx.openUrl(started.url, server.url);
 	ctx.out(commandOutput([started ? loginLinkLine(started) : '서버에 닿지 못해 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요']));
 }
 

@@ -28,10 +28,12 @@ export class BrowserFlowService {
 		@Inject(USER_REPOSITORY) private readonly users: UserRepository,
 	) {}
 
+	// 링크(코드가 들어 있는 주소)로 왔으면 코드 입력 없이 바로 승인 화면을 보인다. 코드가 없거나 틀리면 입력 화면
 	async devicePage(userCode: string | undefined, request: HttpRequest): Promise<PageResult> {
 		const session = await this.sessions.current(request);
 		if (!session) return this.toLogin(request);
-		return page(200, userCodePage(session.csrf, typeof userCode === 'string' ? userCode.slice(0, 9) : ''));
+		if (typeof userCode !== 'string' || userCode === '') return page(200, userCodePage(session.csrf));
+		return this.confirmOrRetry(userCode.slice(0, 9), session);
 	}
 
 	async deviceLookup(rawBody: unknown, request: HttpRequest): Promise<PageResult> {
@@ -39,9 +41,14 @@ export class BrowserFlowService {
 		const session = await this.sessions.current(request);
 		if (!session) return SESSION_EXPIRED;
 		if (!safeEqual(field(body, 'csrf') ?? '', session.csrf)) return CSRF_FAILED;
-		const found = await this.devices.lookup(field(body, 'user_code') ?? '', failureSubject(session.user_id));
+		return this.confirmOrRetry(field(body, 'user_code') ?? '', session);
+	}
+
+	// 맞는 코드면 승인 화면, 틀렸거나 만료됐으면 다시 입력받는다. 틀린 횟수는 입력·링크·승인이 같이 센다
+	private async confirmOrRetry(userCode: string, session: { user_id: number; csrf: string }): Promise<PageResult> {
+		const found = await this.devices.lookup(userCode, failureSubject(session.user_id));
 		if (found.status === 'locked') return LOCKED;
-		if (found.status === 'not_found') return page(400, userCodePage(session.csrf, '', '코드가 맞지 않거나 만료됐습니다.'));
+		if (found.status === 'not_found') return page(400, userCodePage(session.csrf, '코드가 맞지 않거나 만료됐습니다.'));
 		const email = (await this.emailOf(session)) ?? '';
 		return page(200, deviceConfirmPage(found.user_code, found.grant, email, session.csrf));
 	}
@@ -55,10 +62,10 @@ export class BrowserFlowService {
 		const decided = await this.devices.decide(field(body, 'user_code') ?? '', session.user_id, approve, failureSubject(session.user_id));
 		if (decided === 'locked') return LOCKED;
 		if (decided === 'not_found') {
-			return page(400, messagePage('요청을 처리할 수 없습니다', '코드가 만료됐거나 이미 처리됐습니다. 터미널에서 다시 로그인하세요.'));
+			return page(400, messagePage('요청을 처리할 수 없습니다', '링크가 만료됐거나 이미 처리됐습니다. Claude Code에서 /vulnwatch:login으로 다시 시도하세요.'));
 		}
 		return approve
-			? page(200, messagePage('연결했습니다', '터미널로 돌아가세요. 이 창은 닫아도 됩니다.'))
+			? page(200, messagePage('연결했습니다', 'Claude Code로 돌아가 프롬프트를 다시 보내세요. 이 창은 닫아도 됩니다.'))
 			: page(200, messagePage('거부했습니다', '기기 연결을 거부했습니다.'));
 	}
 

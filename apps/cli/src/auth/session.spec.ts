@@ -191,6 +191,7 @@ describe('재발급 파일 잠금 (T167)', () => {
 				now: () => NOW,
 				stdin: () => Promise.resolve(''),
 				home,
+				openUrl: () => false,
 			};
 
 			const started = Date.now();

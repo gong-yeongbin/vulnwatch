@@ -5,7 +5,7 @@
 		{
 			"name": "vulnwatch",
 			"source": "./apps/plugin",
-			"description": "JS 의존성 보안 검사 훅(vulnwatch CLI 동봉)"
+			"description": "JS 의존성 보안 검사 훅(vulnwatch CLI 동봉). 설치 후 /vulnwatch:login으로 로그인하세요."
 		}
 	]
 }

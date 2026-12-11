@@ -122,13 +122,17 @@ describe('인증 (OAuth 2.1 + Google OIDC)', () => {
 		expect(bodyOf(await poll()).error).toBe('authorization_pending');
 
 		const { cookie } = await googleLogin(`/device?user_code=${userCode}`);
-		const entry = await http().get(`/device?user_code=${userCode}`).set('cookie', cookie);
-		expect(entry.text).toContain(`value="${userCode}"`);
-		expect(entry.headers['content-security-policy']).toContain("form-action 'self'");
-		expect(entry.headers['x-frame-options']).toBe('DENY');
-		const confirm = await http().post('/device').set('cookie', cookie).type('form').send({ csrf: csrfOf(entry.text), user_code: userCode });
+		// 링크로 오면 코드 입력 없이 바로 승인 화면
+		const confirm = await http().get(`/device?user_code=${userCode}`).set('cookie', cookie);
 		expect(confirm.status).toBe(200);
+		expect(confirm.headers['content-security-policy']).toContain("form-action 'self'");
+		expect(confirm.headers['x-frame-options']).toBe('DENY');
 		expect(confirm.text).toContain('vulnwatch-e2e/1.0');
+		expect(confirm.text).not.toContain(userCode);
+		// 코드 입력 화면(링크 없이 온 경우)도 그대로 쓸 수 있다
+		const entry = await http().get('/device').set('cookie', cookie);
+		const typed = await http().post('/device').set('cookie', cookie).type('form').send({ csrf: csrfOf(entry.text), user_code: userCode });
+		expect(typed.status).toBe(200);
 		const approved = await http()
 			.post('/device/confirm')
 			.set('cookie', cookie)

@@ -15,7 +15,9 @@ export const DEVICE_CODE = {
 	expires_in: 300,
 	interval: 5,
 };
-export const LOGIN_LINK = `브라우저에서 ${DEVICE_CODE.verification_uri_complete} 를 열고 코드 BCDF-GHJK 가 맞는지 확인한 뒤 승인하세요`;
+export const LOGIN_LINK = `링크를 클릭해 승인하세요: ${DEVICE_CODE.verification_uri_complete}`;
+// 훅 안내(systemMessage·첫 프롬프트 차단) 한 줄: 글자에 링크를 건다
+export const HOOK_LOGIN = `🔐 \u001b]8;;${DEVICE_CODE.verification_uri_complete}\u001b\\\u001b[1;4;36mvulnwatch needs authentication...\u001b[0m\u001b]8;;\u001b\\`;
 
 // 로그인한 메모리 저장소
 export function loggedIn(): MemoryStore {
@@ -25,8 +27,10 @@ export function loggedIn(): MemoryStore {
 }
 
 // run(['hook', event])를 stdin JSON(문자열이면 그대로)으로 실행하고 stdout 줄을 JSON으로 돌려준다
-export async function runHookCommand(event: string, input: Record<string, unknown> | string, opts: { home: string; cache: string; store?: TokenStore; env?: Record<string, string> }) {
+// opened: 브라우저로 연 링크. canOpen이 false면 열 수 없는 환경으로 본다
+export async function runHookCommand(event: string, input: Record<string, unknown> | string, opts: { home: string; cache: string; store?: TokenStore; env?: Record<string, string>; canOpen?: boolean }) {
 	const out: string[] = [];
+	const opened: string[] = [];
 	const err: string[] = [];
 	const io: Io = {
 		out: (line) => out.push(line),
@@ -38,9 +42,10 @@ export async function runHookCommand(event: string, input: Record<string, unknow
 		now: () => NOW,
 		stdin: () => Promise.resolve(typeof input === 'string' ? input : JSON.stringify(input)),
 		home: opts.home,
+		openUrl: (url) => (opts.canOpen === false ? false : (opened.push(url), true)),
 	};
 	const code = await run(['hook', event], io);
-	return { code, out, err, json: out.map((line) => JSON.parse(line) as HookJson) };
+	return { code, out, err, opened, json: out.map((line) => JSON.parse(line) as HookJson) };
 }
 
 export type HookJson = {

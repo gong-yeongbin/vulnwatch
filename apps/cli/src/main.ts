@@ -3,6 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { runCommand } from './auth/runner';
 import { createTokenStore } from './auth/token-store';
 import { run } from './cli/run';
+import { browserCommand, launch } from './io/browser';
 
 void run(process.argv.slice(2), {
 	out: (line) => process.stdout.write(`${line}\n`),
@@ -14,6 +15,11 @@ void run(process.argv.slice(2), {
 	now: Date.now,
 	stdin: readStdin,
 	home: homedir(),
+	openUrl: (url, serverUrl) => {
+		const command = browserCommand(url, serverUrl, process.platform, process.env);
+		if (command) launch(command);
+		return command !== null;
+	},
 }).then((code) => {
 	process.exitCode = code;
 	// hook은 시간 제한이 지나면 남은 요청을 기다리지 않고 끝낸다(앞서 쓴 출력이 다 나간 뒤)

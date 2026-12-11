@@ -21,8 +21,11 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
     요청은 서버 주소별로 `~/.config/vulnwatch/pending.json`(폴더 700, 파일 600)에 기기 코드·사용자 코드·링크·만료 시각만 둔다(`src/auth/link.ts`).
     다음 훅이 토큰이 없을 때 그 기기 코드로 토큰을 한 번 받아 본다(폴링 대신 훅마다 한 번, 승인 전·`slow_down`이면 그냥 넘어간다). `login`으로 로그인하면 요청을 버린다.
   - UserPromptSubmit(모든 프롬프트): 토큰이 있으면 아무것도 하지 않는다. 승인되어 토큰을 처음 받았으면 미뤄 둔 SessionStart 검사를 하고(결과가 없으면 "vulnwatch에 연결했습니다"),
-    요청이 없거나 만료됐으면 새로 만들어 링크를 안내한다(이미 안내한 요청이면 조용히 넘어간다. 플러그인 설치 직후에는 SessionStart가 불리지 않아 첫 프롬프트가 안내한다).
-    서버에 닿지 못해 요청을 못 만들면 세션(`session_id`)마다 한 번만 알린다(서버 주소별로 마지막에 알린 세션 ID만 `~/.config/vulnwatch/unreachable.json`에 둔다).
+    로그인 전이면 세션(`session_id`)마다 처음 한 번 프롬프트를 막고(`decision: block`) 링크를 안내한다(브라우저는 열지 않는다). 훅 안내는 주소 대신 "vulnwatch needs authentication..." 글자에 링크를 걸고(OSC 8 터미널 하이퍼링크), 한 줄만 낸다. 지원하지 않는 터미널은 `/vulnwatch:login`(주소 표시·브라우저 열기)을 쓴다. 그 뒤로는 요청이 없거나 만료돼 새로 만들었을 때만 `systemMessage`로 안내하고,
+    이미 안내한 요청이면 조용히 넘어간다(플러그인 설치 직후에는 SessionStart가 불리지 않아 첫 프롬프트가 안내한다). `systemMessage`는 평소 화면에 잘 보이지 않아(Ctrl+O 기록 화면) 처음 안내는 막아서 보인다.
+    서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다. 세션 기록은 서버 주소별로 마지막에 알린 세션 ID만 `~/.config/vulnwatch/login.json`·`unreachable.json`에 둔다.
+  - 브라우저 열기(`src/io/browser.ts`): 사용자가 `/vulnwatch:login`을 입력했을 때만 연다(요청 없이 탭이 뜨지 않게). 서버와 같은 출처의 http(s) 링크만, 셸 없이(macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`, Linux `xdg-open`은 `DISPLAY`·`WAYLAND_DISPLAY`가 있을 때만) 띄우고 기다리지 않는다.
+    SSH 세션(`SSH_CONNECTION`·`SSH_TTY`)에서는 열지 않는다. 열지 못하면 링크 안내만 남는다.
     입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 프롬프트를 막아(`decision: block`) 모델 차례 없이 안내만 보인다.
   - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사한다. lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
   - PreToolUse(Bash 설치 명령): 확인된 악성이면 매번 차단(`permissionDecision: deny`). 그 밖의 결과는 내지 않는다(취약은 설치 뒤 PostToolUse가 알린다).

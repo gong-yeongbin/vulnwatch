@@ -21,7 +21,6 @@ const isPending = (value: unknown): value is Pending => {
 export class Link {
 	private readonly dir: string;
 	private readonly path: string;
-	private readonly noticePath: string;
 
 	constructor(
 		private readonly serverUrl: string,
@@ -30,7 +29,6 @@ export class Link {
 	) {
 		this.dir = join(home, '.config', 'vulnwatch');
 		this.path = join(this.dir, 'pending.json');
-		this.noticePath = join(this.dir, 'unreachable.json');
 	}
 
 	// 아직 유효한 요청이 있으면 그 링크를, 없으면 새로 만들어 돌려준다. 서버에 닿지 못하면 null(다음 훅에서 다시 한다)
@@ -71,11 +69,13 @@ export class Link {
 		return credentials ? { kind: 'linked', credentials } : { kind: 'none' };
 	}
 
-	// 서버에 닿지 못해 요청을 못 만든 것을 이 세션에서 처음 알리는지. 서버 주소별로 마지막에 알린 세션 ID만 ~/.config/vulnwatch/unreachable.json에 둔다
-	async firstUnreachableNotice(sessionId: string): Promise<boolean> {
-		const entries = await this.read(this.noticePath);
+	// 이 안내(login: 로그인 링크, unreachable: 서버에 닿지 못해 요청을 못 만듦)를 이 세션에서 처음 하는지.
+	// 서버 주소별로 마지막에 알린 세션 ID만 ~/.config/vulnwatch/<kind>.json에 둔다
+	async firstNotice(kind: 'login' | 'unreachable', sessionId: string): Promise<boolean> {
+		const path = join(this.dir, `${kind}.json`);
+		const entries = await this.read(path);
 		if (entries[this.serverUrl] === sessionId) return false;
-		await this.save(this.noticePath, { ...entries, [this.serverUrl]: sessionId });
+		await this.save(path, { ...entries, [this.serverUrl]: sessionId });
 		return true;
 	}
 

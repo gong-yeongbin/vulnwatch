@@ -23,12 +23,21 @@ async function setup() {
 const html = (result: PageResult) => (result.kind === 'page' ? result.html : '');
 
 describe('BrowserFlowService: 기기 승인', () => {
-	it('세션이 없으면 로그인으로, 있으면 코드 입력 화면(미리 채움)', async () => {
-		const { flow, request } = await setup();
+	it('세션이 없으면 로그인으로. 링크(코드 포함)로 오면 바로 승인 화면(코드는 보이지 않음), 코드가 없으면 입력 화면, 틀리면 다시 입력', async () => {
+		const { flow, request, devices } = await setup();
 		expect((await flow.devicePage('BCDF-GHJK', request('/device?user_code=BCDF-GHJK', false))).kind).toBe('redirect');
-		const page = await flow.devicePage('BCDF-GHJK', request('/device'));
-		expect(html(page)).toContain('value="BCDF-GHJK"');
-		expect(html(await flow.devicePage(undefined, request('/device')))).toContain('value=""');
+		const started = await devices.start(CLI_CLIENT_ID, { user_agent: 'vulnwatch/0.0.1', ip: '10.9.8.7' }, NOW);
+		const confirm = await flow.devicePage(started.user_code, request('/device'));
+		expect(confirm).toMatchObject({ kind: 'page', status: 200 });
+		expect(html(confirm)).toContain('Claude Code에서 직접 연 링크일 때만 승인하세요');
+		expect(html(confirm)).toContain('name="decision" value="approve" class="primary"');
+		expect(html(confirm)).not.toContain(started.user_code);
+		expect(html(confirm)).not.toContain('<dt>코드</dt>');
+
+		for (const code of [undefined, '']) expect(html(await flow.devicePage(code, request('/device')))).toContain('value=""');
+		const wrong = await flow.devicePage('BCDF-GHJK', request('/device'));
+		expect(wrong).toMatchObject({ status: 400 });
+		expect(html(wrong)).toContain('코드가 맞지 않거나');
 	});
 
 	it('맞는 코드면 요청 기기 정보(User-Agent·IP·시각)를 보여 주고, 승인하면 토큰 폴링이 성공한다 (T82, T80)', async () => {
@@ -40,7 +49,9 @@ describe('BrowserFlowService: 기기 승인', () => {
 		expect(html(confirm)).toContain('10.9.8.7');
 		expect(html(confirm)).toContain(NOW.toISOString());
 
-		expect(await flow.deviceConfirm({ csrf: CSRF, user_code: started.user_code, decision: 'approve' }, request('/device/confirm'))).toMatchObject({ status: 200 });
+		const approved = await flow.deviceConfirm({ csrf: CSRF, user_code: started.user_code, decision: 'approve' }, request('/device/confirm'));
+		expect(approved).toMatchObject({ status: 200 });
+		expect(html(approved)).toContain('Claude Code로 돌아가 프롬프트를 다시 보내세요');
 		expect((await devices.poll(started.device_code, CLI_CLIENT_ID, NOW)).access_token).toEqual(expect.any(String));
 		// 이미 처리한 코드는 다시 처리하지 않는다
 		expect(await flow.deviceConfirm({ csrf: CSRF, user_code: started.user_code, decision: 'approve' }, request('/device/confirm'))).toMatchObject({ status: 400 });

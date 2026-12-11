@@ -53,6 +53,7 @@ export type HookContext = {
 	home: string;
 	now: () => number;
 	out: (line: string) => void;
+	openUrl: (url: string, serverUrl: string) => boolean;
 };
 
 // 검사하고, 결과가 없으면(건너뜀·로그인 필요) 그 안내 한 줄을 내고 null. 정상 응답이면 결과를 돌려준다(캐시는 호출한 쪽이 고친다)
