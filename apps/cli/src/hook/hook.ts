@@ -12,12 +12,12 @@ export type HookEvent = (typeof HOOK_EVENTS)[number];
 export const isHookEvent = (value: string | undefined): value is HookEvent => HOOK_EVENTS.includes(value as HookEvent);
 
 // 훅 입력(stdin JSON)에서 쓰는 필드만
-export type HookInput = { cwd: string; tool_name: string | null; tool_input: Record<string, unknown>; prompt: string };
+export type HookInput = { cwd: string; tool_name: string | null; tool_input: Record<string, unknown>; prompt: string; session_id: string };
 
 // 검사할 대상. null이면 대상이 아니다(서버 호출 없이 출력 없음)
 export type HookTarget =
 	| { kind: 'session-start'; dir: string }
-	| { kind: 'prompt'; dir: string; prompt: string }
+	| { kind: 'prompt'; dir: string; prompt: string; sessionId: string }
 	| { kind: 'pre-install'; dir: string; packages: PackageRef[] }
 	| { kind: 'package-json'; dir: string; file: string }
 	| { kind: 'post-install'; dir: string };
@@ -33,6 +33,7 @@ export function parseHookInput(text: string): HookInput | null {
 		tool_name: typeof input.tool_name === 'string' ? input.tool_name : null,
 		tool_input: isObject(input.tool_input) ? input.tool_input : {},
 		prompt: typeof input.prompt === 'string' ? input.prompt : '',
+		session_id: typeof input.session_id === 'string' ? input.session_id : '',
 	};
 }
 
@@ -54,7 +55,7 @@ export async function runHook(event: string | undefined, io: HookIo, handle: (ev
 // 이벤트별로 검사할 대상을 고른다. 아무것도 실행하지 않는다(문자열만 본다)
 export function targetOf(event: HookEvent, input: HookInput): HookTarget | null {
 	if (event === 'session-start') return { kind: 'session-start', dir: input.cwd };
-	if (event === 'user-prompt-submit') return { kind: 'prompt', dir: input.cwd, prompt: input.prompt };
+	if (event === 'user-prompt-submit') return { kind: 'prompt', dir: input.cwd, prompt: input.prompt, sessionId: input.session_id };
 	const command = typeof input.tool_input.command === 'string' ? input.tool_input.command : null;
 	if (event === 'pre-tool-use') {
 		if (input.tool_name !== 'Bash' || command === null) return null;
@@ -72,7 +73,7 @@ export function targetOf(event: HookEvent, input: HookInput): HookTarget | null 
 // 대상별 처리
 export async function handleTarget(target: HookTarget, ctx: HookContext): Promise<void> {
 	if (target.kind === 'session-start') await sessionStart(target.dir, ctx);
-	else if (target.kind === 'prompt') await userPromptSubmit(target.dir, target.prompt, ctx);
+	else if (target.kind === 'prompt') await userPromptSubmit(target.dir, target.prompt, target.sessionId, ctx);
 	else if (target.kind === 'pre-install') await preToolUse(target.dir, target.packages, ctx);
 	else if (target.kind === 'package-json') await postPackageJson(target.dir, target.file, ctx);
 	else await postInstall(target.dir, ctx);

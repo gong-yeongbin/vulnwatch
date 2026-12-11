@@ -51,5 +51,7 @@ export const loginOutput = (started: Started | null): string => messageOutput(`v
 // 프롬프트 때 로그인 링크를 새로 만들었을 때
 export const connectOutput = (started: Started | null): string => messageOutput(`vulnwatch에 연결하려면 ${loginHint(started)}`);
 export const linkedOutput = (): string => messageOutput('vulnwatch에 연결했습니다');
+export const unreachableOutput = (serverUrl: string): string =>
+	messageOutput(`vulnwatch 서버(${clean(serverUrl)})에 연결하지 못해 로그인을 시작하지 못했습니다. 네트워크와 VULNWATCH_URL을 확인하세요`);
 // 플러그인 명령(/vulnwatch:login 등)을 훅이 처리했을 때. 프롬프트를 막아 모델 차례 없이 이유(안내)만 사용자에게 보인다
 export const commandOutput = (lines: string[]): string => JSON.stringify({ decision: 'block', reason: lines.join('\n') });

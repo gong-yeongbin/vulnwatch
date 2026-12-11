@@ -155,7 +155,7 @@ describe('훅: 로그인 링크 흐름', () => {
 		await writeFile(join(dir, 'package-lock.json'), lockText(packages));
 		return dir;
 	};
-	const prompt = (store: MemoryStore, text = '안녕', cwd = home) => runHookCommand('user-prompt-submit', { cwd, prompt: text }, { home, cache, store });
+	const prompt = (store: MemoryStore, text = '안녕', cwd = home, session = 's1') => runHookCommand('user-prompt-submit', { cwd, prompt: text, session_id: session }, { home, cache, store });
 
 	it('로그인 전 세션 시작: 요청을 만들고 링크를 안내한다', async () => {
 		const dir = await project({ evil: '1.0.0' });
@@ -176,9 +176,16 @@ describe('훅: 로그인 링크 흐름', () => {
 		expect(issued).toBe(2);
 	});
 
-	it('UserPromptSubmit: 서버에 닿지 못하면 아무것도 내지 않는다', async () => {
+	it('UserPromptSubmit: 서버에 닿지 못하면 세션마다 한 번만 알린다(파일 600)', async () => {
 		server.use(http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.error()));
-		expect((await prompt(new MemoryStore())).json).toEqual([]);
+		const store = new MemoryStore();
+		const notice = [{ systemMessage: `vulnwatch 서버(${SERVER})에 연결하지 못해 로그인을 시작하지 못했습니다. 네트워크와 VULNWATCH_URL을 확인하세요` }];
+		expect((await prompt(store)).json).toEqual(notice);
+		expect((await prompt(store)).json).toEqual([]);
+		expect((await prompt(store, '안녕', home, 's2')).json).toEqual(notice);
+		const file = join(home, '.config', 'vulnwatch', 'unreachable.json');
+		expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ [SERVER]: 's2' });
+		expect((await stat(file)).mode & 0o777).toBe(0o600);
 	});
 
 	it('UserPromptSubmit: 승인됐으면 토큰을 저장하고, 미뤄 둔 세션 시작 검사 결과를 UserPromptSubmit으로 낸다', async () => {
@@ -231,7 +238,9 @@ describe('훅: 로그인 링크 흐름', () => {
 		expect(logged.reason).toContain('계정:');
 
 		const store = new MemoryStore();
-		expect((await prompt(store, '/vulnwatch:status')).json[0]!.reason).not.toContain('승인을 기다리는 중');
+		const before = (await prompt(store, '/vulnwatch:status')).json[0]!.reason;
+		expect(before).toContain('로그인하지 않았습니다. /vulnwatch:login으로 로그인하세요');
+		expect(before).not.toContain('승인을 기다리는 중');
 		await new Link(SERVER, home, () => now).start();
 		expect((await prompt(store, '/vulnwatch:status')).json[0]!.reason).toContain(`승인을 기다리는 중: ${LOGIN_LINK}`);
 		expect((await prompt(store, '/vulnwatch:statusx')).json).toEqual([]);

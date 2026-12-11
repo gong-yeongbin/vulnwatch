@@ -21,6 +21,7 @@ const isPending = (value: unknown): value is Pending => {
 export class Link {
 	private readonly dir: string;
 	private readonly path: string;
+	private readonly noticePath: string;
 
 	constructor(
 		private readonly serverUrl: string,
@@ -29,6 +30,7 @@ export class Link {
 	) {
 		this.dir = join(home, '.config', 'vulnwatch');
 		this.path = join(this.dir, 'pending.json');
+		this.noticePath = join(this.dir, 'unreachable.json');
 	}
 
 	// 아직 유효한 요청이 있으면 그 링크를, 없으면 새로 만들어 돌려준다. 서버에 닿지 못하면 null(다음 훅에서 다시 한다)
@@ -69,9 +71,17 @@ export class Link {
 		return credentials ? { kind: 'linked', credentials } : { kind: 'none' };
 	}
 
-	private async read(): Promise<Record<string, unknown>> {
+	// 서버에 닿지 못해 요청을 못 만든 것을 이 세션에서 처음 알리는지. 서버 주소별로 마지막에 알린 세션 ID만 ~/.config/vulnwatch/unreachable.json에 둔다
+	async firstUnreachableNotice(sessionId: string): Promise<boolean> {
+		const entries = await this.read(this.noticePath);
+		if (entries[this.serverUrl] === sessionId) return false;
+		await this.save(this.noticePath, { ...entries, [this.serverUrl]: sessionId });
+		return true;
+	}
+
+	private async read(path = this.path): Promise<Record<string, unknown>> {
 		try {
-			const parsed: unknown = JSON.parse(await readFile(this.path, 'utf8'));
+			const parsed: unknown = JSON.parse(await readFile(path, 'utf8'));
 			return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
 		} catch {
 			return {};
@@ -84,10 +94,14 @@ export class Link {
 		if (pending === null && !(this.serverUrl in entries)) return;
 		if (pending === null) delete entries[this.serverUrl];
 		else entries[this.serverUrl] = pending;
+		await this.save(this.path, entries);
+	}
+
+	private async save(path: string, entries: Record<string, unknown>): Promise<void> {
 		await mkdir(this.dir, { recursive: true, mode: 0o700 });
-		const tmp = `${this.path}.${process.pid}.tmp`;
+		const tmp = `${path}.${process.pid}.tmp`;
 		await writeFile(tmp, `${JSON.stringify(entries)}\n`, { mode: 0o600 });
 		await chmod(tmp, 0o600);
-		await rename(tmp, this.path);
+		await rename(tmp, path);
 	}
 }

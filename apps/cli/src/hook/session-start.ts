@@ -8,7 +8,7 @@ import { checkOrNotify, type HookContext } from './check';
 import type { HookEvent } from './hook';
 import { clean } from '../cli/output';
 import { status } from '../cli/status';
-import { commandOutput, connectOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, unreported } from './output';
+import { commandOutput, connectOutput, unreachableOutput, findingKey, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, unreported } from './output';
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
@@ -42,8 +42,9 @@ export async function sessionStart(dir: string, ctx: HookContext, event: HookEve
 
 // UserPromptSubmit. /vulnwatch:login·/vulnwatch:status는 여기서 처리하고 프롬프트를 막는다(모델 차례 없음).
 // 그 밖의 프롬프트: 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 연결 안내와 함께 미뤄 둔 세션 시작 검사를 하고,
-// 아직 요청이 없거나 만료됐으면 새로 만들어 링크를 안내한다(이미 안내한 요청이면 조용히 넘어간다)
-export async function userPromptSubmit(dir: string, prompt: string, ctx: HookContext): Promise<void> {
+// 아직 요청이 없거나 만료됐으면 새로 만들어 링크를 안내한다(이미 안내한 요청이면 조용히 넘어간다).
+// 서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 알린다(주소가 잘못됐을 때 원인을 알 수 있게)
+export async function userPromptSubmit(dir: string, prompt: string, sessionId: string, ctx: HookContext): Promise<void> {
 	if (!ctx.server) return;
 	const command = pluginCommand(prompt);
 	if (command === 'login') return loginCommand(ctx.server, ctx);
@@ -52,6 +53,7 @@ export async function userPromptSubmit(dir: string, prompt: string, ctx: HookCon
 	if (token.kind === 'login') {
 		const started = await ctx.server.link.start().catch(() => null);
 		if (started?.created) ctx.out(connectOutput(started));
+		else if (!started && (await ctx.server.link.firstUnreachableNotice(sessionId).catch(() => false))) ctx.out(unreachableOutput(ctx.server.url));
 		return;
 	}
 	if (token.kind !== 'ok' || !ctx.server.auth.linked) return;
@@ -82,7 +84,7 @@ async function loginCommand(server: Server, ctx: HookContext): Promise<void> {
 
 async function statusCommand(server: Server, ctx: HookContext): Promise<void> {
 	const lines: string[] = [];
-	await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now });
+	await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, '로그인하지 않았습니다. /vulnwatch:login으로 로그인하세요');
 	const pending = await server.link.pending();
 	if (!(await server.store.load(server.url)) && pending) lines.push(`승인을 기다리는 중: ${loginLinkLine({ ...pending, created: false })}`);
 	ctx.out(commandOutput(lines));
