@@ -17,7 +17,7 @@ async function setup() {
 const errorOf = (promise: Promise<unknown>) => promise.then(() => 'ok').catch((error: { response: { error: string } }) => error.response.error);
 
 describe('DeviceService', () => {
-	it('기기 코드와 XXXX-XXXX 사용자 코드, 승인 주소, 수명 10분, 간격 5초를 낸다. 저장 키에 원문이 없다 (T82)', async () => {
+	it('기기 코드와 XXXX-XXXX 사용자 코드, 승인 주소, 수명 5분, 간격 5초를 낸다. 저장 키에 원문이 없다 (T82)', async () => {
 		const { started, grants } = await setup();
 		expect(started).toMatchObject({
 			verification_uri: 'http://localhost:3002/device',
@@ -28,6 +28,7 @@ describe('DeviceService', () => {
 		expect(started.user_code).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
 		expect(started.device_code.length).toBeGreaterThanOrEqual(43);
 		expect(grants.ttls.get(`device:${started.device_code}`)).toBe(DEVICE_CODE_TTL_SEC);
+		expect(DEVICE_CODE_TTL_SEC).toBe(300);
 		expect(grants.devices.get(started.device_code)).toMatchObject({ status: 'pending', user_agent: DEVICE.user_agent, ip: DEVICE.ip, created_at: NOW.toISOString() });
 	});
 

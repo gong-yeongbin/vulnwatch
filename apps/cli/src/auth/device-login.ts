@@ -5,7 +5,8 @@ import { CLIENT_ID, DEVICE_CODE_GRANT, oauthErrorOf, postForm } from './oauth';
 // RFC 8628: slow_down이면 간격을 5초 늘린다
 export const SLOW_DOWN_STEP_MS = 5000;
 const DEFAULT_INTERVAL_SEC = 5;
-const DEFAULT_EXPIRES_SEC = 600;
+// 서버가 expires_in을 주지 않을 때. 서버 기본값(5분)과 같다
+const DEFAULT_EXPIRES_SEC = 300;
 
 export type LoginDeps = { out: (line: string) => void; sleep: (ms: number) => Promise<void>; now: () => number };
 export type LoginResult = { ok: true; credentials: Credentials } | { ok: false; message: string };

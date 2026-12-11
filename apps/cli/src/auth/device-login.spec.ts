@@ -10,7 +10,7 @@ const DEVICE = {
 	user_code: 'BCDF-GHJK',
 	verification_uri: `${SERVER}/device`,
 	verification_uri_complete: `${SERVER}/device?user_code=BCDF-GHJK`,
-	expires_in: 600,
+	expires_in: 300,
 	interval: 5,
 };
 const TOKENS = { access_token: fakeJwt({ email: 'dev@example.com' }), refresh_token: 'r', expires_in: 3600, token_type: 'Bearer' };

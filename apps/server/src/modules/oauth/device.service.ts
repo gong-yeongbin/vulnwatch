@@ -10,8 +10,8 @@ import { CLIENT_REPOSITORY, type ClientRepository, GRANT_DEVICE_CODE } from './p
 import { type DeviceGrant, GRANT_STORE, type GrantStore } from './ports/grant.store';
 import { type TokenResponse, TokenService } from './token.service';
 
-// 작업 41 아래 결정: 수명 10분, 폴링 5초(slow_down이면 5초씩 늘림), 틀린 사용자 코드는 로그인 사용자당 10분에 5회(입력·승인 두 단계 합산)
-export const DEVICE_CODE_TTL_SEC = 10 * 60;
+// 작업 41 아래 결정: 수명 5분(2026-12-11 10분에서 줄임), 폴링 5초(slow_down이면 5초씩 늘림), 틀린 사용자 코드는 로그인 사용자당 10분에 5회(입력·승인 두 단계 합산)
+export const DEVICE_CODE_TTL_SEC = 5 * 60;
 export const POLL_INTERVAL_SEC = 5;
 export const SLOW_DOWN_STEP_SEC = 5;
 export const USER_CODE_MAX_FAILURES = 5;
