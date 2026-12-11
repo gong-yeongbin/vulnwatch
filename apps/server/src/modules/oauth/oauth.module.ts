@@ -6,10 +6,8 @@ import { PrismaRefreshTokenRepository } from './adapters/prisma-refresh-token.re
 import { PrismaSigningKeyRepository } from './adapters/prisma-signing-key.repository';
 import { ValkeyGrantStore } from './adapters/valkey-grant.store';
 import { ValkeyKeyRotationLock } from './adapters/valkey-key-rotation.lock';
-import { AuthorizationService } from './authorization.service';
 import { BrowserFlowService } from './browser-flow.service';
 import { BrowserController } from './browser.controller';
-import { ClientRegistrationService } from './client-registration.service';
 import { DeviceService } from './device.service';
 import { CLIENT_REPOSITORY } from './ports/client.repository';
 import { GRANT_STORE } from './ports/grant.store';
@@ -21,7 +19,7 @@ import { TokenController } from './token.controller';
 import { TokenService } from './token.service';
 import { WellKnownController } from './well-known.controller';
 
-// 자체 OAuth 2.1 인가 서버: 메타데이터, DCR, 인가 코드 + PKCE, Device Flow, 리프레시 교체, 폐기
+// 자체 OAuth 2.1 인가 서버: 메타데이터, Device Flow, 리프레시 교체, 폐기
 @Module({
 	imports: [AccountModule],
 	controllers: [WellKnownController, TokenController, BrowserController],
@@ -33,8 +31,6 @@ import { WellKnownController } from './well-known.controller';
 		{ provide: GRANT_STORE, useClass: ValkeyGrantStore },
 		SigningKeyService,
 		TokenService,
-		ClientRegistrationService,
-		AuthorizationService,
 		DeviceService,
 		TokenEndpointService,
 		BrowserFlowService,

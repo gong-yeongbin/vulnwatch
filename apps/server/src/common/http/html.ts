@@ -1,15 +1,15 @@
 import type { HttpReply } from './request';
 
-// 서버가 그리는 로그인·동의·승인 화면(JS 없음). 넣는 값은 모두 escapeHtml을 거친다
+// 서버가 그리는 로그인·기기 승인 화면(JS 없음). 넣는 값은 모두 escapeHtml을 거친다
 export function escapeHtml(value: string): string {
 	return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 // 화면 응답에 붙이는 헤더. 스크립트·외부 리소스를 막고, 다른 사이트가 iframe으로 띄워 승인 버튼을 누르게 하지 못하게 한다.
-// form-action은 두지 않는다. 동의 뒤 클라이언트의 redirect_uri로 가는 리다이렉트까지 막기 때문이다
+// 폼은 이 서버(/device·/device/confirm)로만 보낸다(form-action 'self'). 폼 제출 뒤 다른 사이트로 리다이렉트하는 화면은 없다
 export const HTML_HEADERS = {
 	'content-type': 'text/html; charset=utf-8',
-	'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+	'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'",
 	'x-frame-options': 'DENY',
 	'cache-control': 'no-store',
 	'referrer-policy': 'no-referrer',

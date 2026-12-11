@@ -3,7 +3,7 @@ import type { LoginState, Session, SessionStore } from '@/modules/account/ports/
 import type { GoogleProfile, User, UserRepository } from '@/modules/account/ports/user.repository';
 import type { ClientRepository, OAuthClient } from '@/modules/oauth/ports/client.repository';
 import { CLI_CLIENT_ID, GRANT_DEVICE_CODE, GRANT_REFRESH_TOKEN } from '@/modules/oauth/ports/client.repository';
-import type { AuthCodeGrant, DeviceGrant, GrantStore, PollState } from '@/modules/oauth/ports/grant.store';
+import type { DeviceGrant, GrantStore, PollState } from '@/modules/oauth/ports/grant.store';
 import type { RefreshTokenRepository, RefreshTokenRow } from '@/modules/oauth/ports/refresh-token.repository';
 import type { KeyRotationLock, SigningKeyRepository, StoredSigningKey } from '@/modules/oauth/ports/signing-key.repository';
 import { SigningKeyService } from '@/modules/oauth/signing-key.service';
@@ -43,14 +43,8 @@ export class MemoryUsers implements UserRepository {
 
 export class MemoryClients implements ClientRepository {
 	readonly rows: OAuthClient[] = [
-		{ id: CLI_CLIENT_ID, client_name: 'vulnwatch CLI', redirect_uris: [], grant_types: [GRANT_DEVICE_CODE, GRANT_REFRESH_TOKEN], created_at: new Date(0) },
+		{ id: CLI_CLIENT_ID, client_name: 'vulnwatch CLI', grant_types: [GRANT_DEVICE_CODE, GRANT_REFRESH_TOKEN], created_at: new Date(0) },
 	];
-
-	create(client: Omit<OAuthClient, 'created_at'>): Promise<OAuthClient> {
-		const row = { ...client, created_at: new Date('2026-12-10T00:00:00Z') };
-		this.rows.push(row);
-		return Promise.resolve(row);
-	}
 
 	findById(id: string): Promise<OAuthClient | null> {
 		return Promise.resolve(this.rows.find((row) => row.id === id) ?? null);
@@ -107,7 +101,6 @@ export const freeLock: KeyRotationLock = {
 
 // 수명은 기록만 한다. 만료는 테스트가 expire()로 흉내 낸다
 export class MemoryGrantStore implements GrantStore {
-	readonly codes = new Map<string, AuthCodeGrant>();
 	readonly devices = new Map<string, DeviceGrant>();
 	readonly userCodes = new Map<string, string>();
 	readonly claimed = new Set<string>();
@@ -115,18 +108,6 @@ export class MemoryGrantStore implements GrantStore {
 	readonly failures = new Map<string, number>();
 	readonly revoked = new Set<string>();
 	readonly ttls = new Map<string, number>();
-
-	saveAuthCode(code: string, grant: AuthCodeGrant, ttlSec: number): Promise<void> {
-		this.codes.set(code, grant);
-		this.ttls.set(`code:${code}`, ttlSec);
-		return Promise.resolve();
-	}
-
-	takeAuthCode(code: string): Promise<AuthCodeGrant | null> {
-		const grant = this.codes.get(code) ?? null;
-		this.codes.delete(code);
-		return Promise.resolve(grant);
-	}
 
 	saveDevice(deviceCode: string, userCode: string, grant: DeviceGrant, ttlSec: number): Promise<void> {
 		this.devices.set(deviceCode, grant);
@@ -186,7 +167,6 @@ export class MemoryGrantStore implements GrantStore {
 
 	// 수명이 다 된 것처럼 모든 코드를 지운다
 	expire(): void {
-		this.codes.clear();
 		this.devices.clear();
 		this.userCodes.clear();
 	}

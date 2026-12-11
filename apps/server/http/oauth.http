@@ -1,20 +1,8 @@
 ### 인가 서버 메타데이터 (RFC 8414)
 GET {{baseUrl}}/.well-known/oauth-authorization-server
 
-### 보호 리소스 메타데이터 (RFC 9728). 401의 WWW-Authenticate가 이 주소를 가리킨다
-GET {{baseUrl}}/.well-known/oauth-protected-resource
-
 ### 서명 공개 키 (ES256)
 GET {{baseUrl}}/.well-known/jwks.json
-
-### 클라이언트 등록 (DCR, IP당 시간당 10회). redirect_uri는 https나 localhost만
-POST {{baseUrl}}/oauth/register
-Content-Type: application/json
-
-{
-	"client_name": "로컬 테스트",
-	"redirect_uris": ["http://localhost:7777/cb"]
-}
 
 ### 기기 코드 발급 (CLI 로그인 시작, IP당 분당 10회)
 # 응답의 verification_uri_complete를 브라우저로 열어 Google 로그인 → 승인한다

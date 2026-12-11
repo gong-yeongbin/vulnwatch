@@ -42,11 +42,11 @@ describe('GoogleLoginService', () => {
 
 	it('콜백이 맞으면 사용자를 upsert하고 세션 쿠키를 연 뒤 돌아갈 경로로 보낸다. https면 Secure (T72)', async () => {
 		const { login, store, users, oidc } = setup('https://vulnwatch.example.invalid');
-		const state = stateOf((await login.start('/oauth/authorize?client_id=x')).cookie);
+		const state = stateOf((await login.start('/device?user_code=BCDF-GHJK')).cookie);
 		const nonce = store.states.get(state)!.nonce;
 		const finished = await login.finish({ code: 'CODE', state }, `${STATE_COOKIE}=${state}`);
 
-		expect(finished.result).toEqual({ kind: 'redirect', url: '/oauth/authorize?client_id=x' });
+		expect(finished.result).toEqual({ kind: 'redirect', url: '/device?user_code=BCDF-GHJK' });
 		expect(finished.cookies[0]).toBe(`${STATE_COOKIE}=; Path=/auth/google; Max-Age=0; HttpOnly; SameSite=Lax; Secure`);
 		expect(finished.cookies[1]).toMatch(/^vulnwatch_session=sid-1; Path=\/; Max-Age=3600; HttpOnly; SameSite=Lax; Secure$/);
 		expect(oidc.exchange).toHaveBeenCalledWith('CODE', 'https://vulnwatch.example.invalid/auth/google/callback');

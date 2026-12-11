@@ -1,5 +1,4 @@
 import { type ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
-import type { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import type { Actor } from '@/common/http/request';
 import type { TokenService, VerifyResult } from '@/modules/oauth/token.service';
@@ -20,12 +19,10 @@ class PublicRoutes {
 }
 
 const ACTOR: Actor = { user_id: 7, email: 'a@example.com', client_id: 'vulnwatch-cli', family_id: 'f1' };
-const METADATA = 'http://localhost:3002/.well-known/oauth-protected-resource';
 
 function setup(result: VerifyResult = { ok: true, actor: ACTOR }) {
 	const verify = vi.fn<(token: string, now: Date) => Promise<VerifyResult>>(() => Promise.resolve(result));
-	const config = { getOrThrow: () => 'http://localhost:3002' } as unknown as ConfigService;
-	const guard = new AuthGuard(new Reflector(), { verify } as unknown as TokenService, config);
+	const guard = new AuthGuard(new Reflector(), { verify } as unknown as TokenService);
 	const headers: Record<string, string> = {};
 	const reply = { header: (name: string, value: string) => (headers[name] = value) };
 	const contextFor = (cls: object, handler: string, authorization?: string) => {
@@ -56,13 +53,13 @@ describe('AuthGuard', () => {
 		expect((error as ForbiddenException).getResponse()).toMatchObject({ code: 'forbidden' });
 	});
 
-	it('토큰이 없으면 401 unauthenticated와 보호 리소스 메타데이터 주소를 알린다 (T84)', async () => {
+	it('토큰이 없으면 401 unauthenticated와 WWW-Authenticate: Bearer (T84)', async () => {
 		const { guard, contextFor, headers } = setup();
 		for (const authorization of [undefined, 'Basic abc', 'Bearer', 'Bearer a b']) {
 			const error = await guard.canActivate(contextFor(Routes, 'loggedIn', authorization).ctx).catch((e: unknown) => e);
 			expect(error).toBeInstanceOf(UnauthorizedException);
 			expect((error as UnauthorizedException).getResponse()).toEqual({ code: 'unauthenticated', message: '인증이 필요합니다.' });
-			expect(headers['www-authenticate']).toBe(`Bearer resource_metadata="${METADATA}"`);
+			expect(headers['www-authenticate']).toBe('Bearer');
 		}
 	});
 
@@ -70,7 +67,7 @@ describe('AuthGuard', () => {
 		const { guard, contextFor, headers, verify } = setup({ ok: false });
 		await expect(guard.canActivate(contextFor(Routes, 'loggedIn', 'Bearer bad.token.here').ctx)).rejects.toBeInstanceOf(UnauthorizedException);
 		expect(verify).toHaveBeenCalledWith('bad.token.here', expect.any(Date));
-		expect(headers['www-authenticate']).toBe(`Bearer resource_metadata="${METADATA}", error="invalid_token"`);
+		expect(headers['www-authenticate']).toBe('Bearer error="invalid_token"');
 	});
 
 	it('검증한 토큰의 사용자를 request.actor에 넣는다', async () => {

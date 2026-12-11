@@ -7,9 +7,6 @@ import type { HttpRequest } from './request';
 // user는 액세스 토큰의 사용자(전역 인증 가드가 먼저 돌아 request.actor가 있다), ip는 Fastify trustProxy가 정한 request.ip다
 export const RATE_LIMITS = {
 	check: { limit: 120, windowSec: 60, by: 'user' },
-	// 원격 MCP(/mcp). check와 값은 같지만 카운터를 따로 둔다(훅과 MCP가 서로의 한도를 깎지 않게)
-	mcp: { limit: 120, windowSec: 60, by: 'user' },
-	register: { limit: 10, windowSec: 60 * 60, by: 'ip' },
 	device_code: { limit: 10, windowSec: 60, by: 'ip' },
 } as const;
 export type RateLimitPolicy = keyof typeof RATE_LIMITS;

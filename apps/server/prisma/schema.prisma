@@ -70,12 +70,11 @@ model users {
   refresh_tokens refresh_tokens[]
 }
 
-// OAuth 클라이언트. DCR로 등록한 MCP 클라이언트(authorization_code)와 마이그레이션이 넣는 CLI(vulnwatch-cli, device_code).
-// 모두 공개 클라이언트(비밀 없음, PKCE·device flow로 보호)다
+// OAuth 클라이언트. 마이그레이션이 넣는 CLI(vulnwatch-cli, device_code·refresh_token) 하나다.
+// 공개 클라이언트(비밀 없음, device flow로 보호)다
 model oauth_clients {
   id             String           @id
   client_name    String
-  redirect_uris  String[]         @default([])
   grant_types    String[]
   created_at     DateTime         @default(now())
   refresh_tokens refresh_tokens[]

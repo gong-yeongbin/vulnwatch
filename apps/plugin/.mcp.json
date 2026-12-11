@@ -1,8 +1,0 @@
-{
-	"mcpServers": {
-		"vulnwatch": {
-			"type": "http",
-			"url": "${VULNWATCH_URL:-https://vulnwatch.example.invalid}/mcp"
-		}
-	}
-}

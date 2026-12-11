@@ -2,7 +2,6 @@ import { Body, Controller, Header, HttpCode, Post, Req } from '@nestjs/common';
 import { RateLimit } from '@/common/http/rate-limit.guard';
 import { headerOf, type HttpRequest } from '@/common/http/request';
 import { Public } from '@/modules/auth/decorators';
-import type { RegistrationResponse } from './client-registration.service';
 import type { DeviceAuthorization } from './device.service';
 import { TokenEndpointService } from './token-endpoint.service';
 import type { TokenResponse } from './token.service';
@@ -11,16 +10,6 @@ import type { TokenResponse } from './token.service';
 @Controller('oauth')
 export class TokenController {
 	constructor(private readonly endpoint: TokenEndpointService) {}
-
-	// RFC 7591 DCR. IP당 시간당 10회
-	@Public()
-	@RateLimit('register')
-	@Post('register')
-	@HttpCode(201)
-	@Header('Cache-Control', 'no-store')
-	register(@Body() body: unknown): Promise<RegistrationResponse> {
-		return this.endpoint.register(body);
-	}
 
 	@Public()
 	@Post('token')

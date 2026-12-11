@@ -1,7 +1,7 @@
 import { decodeJwt } from 'jose';
 import { configOf, tokenServices } from '../../../test/fakes';
 import { DEVICE_CODE_TTL_SEC, DeviceService, POLL_INTERVAL_SEC, USER_CODE_MAX_FAILURES } from './device.service';
-import { CLI_CLIENT_ID, GRANT_AUTHORIZATION_CODE } from './ports/client.repository';
+import { CLI_CLIENT_ID, GRANT_REFRESH_TOKEN } from './ports/client.repository';
 
 const NOW = new Date('2026-12-10T00:00:00Z');
 const at = (sec: number) => new Date(NOW.getTime() + sec * 1000);
@@ -33,8 +33,8 @@ describe('DeviceService', () => {
 
 	it('Device Flow를 쓸 수 없는 클라이언트는 invalid_client', async () => {
 		const { devices, clients } = await setup();
-		await clients.create({ id: 'mcp', client_name: 'x', redirect_uris: ['https://a.example/cb'], grant_types: [GRANT_AUTHORIZATION_CODE] });
-		for (const clientId of ['mcp', 'nope', undefined]) await expect(errorOf(devices.start(clientId, DEVICE, NOW))).resolves.toBe('invalid_client');
+		clients.rows.push({ id: 'refresh-only', client_name: 'x', grant_types: [GRANT_REFRESH_TOKEN], created_at: NOW });
+		for (const clientId of ['refresh-only', 'nope', undefined]) await expect(errorOf(devices.start(clientId, DEVICE, NOW))).resolves.toBe('invalid_client');
 	});
 
 	it('승인 전 authorization_pending, 승인 뒤 토큰 (T80)', async () => {

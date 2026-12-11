@@ -1,8 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { headerOf, type HttpReply, type HttpRequest } from '@/common/http/request';
-import { publicUrlOf } from '@/common/public-url';
 import { TokenService } from '@/modules/oauth/token.service';
 import { AUTHENTICATED, IS_PUBLIC } from './decorators';
 
@@ -10,15 +8,10 @@ import { AUTHENTICATED, IS_PUBLIC } from './decorators';
 // @Authenticated는 Bearer 액세스 토큰(서명·만료·iss·aud·폐기)을 검증하고 request.actor를 채운다
 @Injectable()
 export class AuthGuard implements CanActivate {
-	private readonly resourceMetadata: string;
-
 	constructor(
 		private readonly reflector: Reflector,
 		private readonly tokens: TokenService,
-		config: ConfigService,
-	) {
-		this.resourceMetadata = `${publicUrlOf(config)}/.well-known/oauth-protected-resource`;
-	}
+	) {}
 
 	async canActivate(ctx: ExecutionContext): Promise<boolean> {
 		const targets = [ctx.getHandler(), ctx.getClass()];
@@ -37,11 +30,9 @@ export class AuthGuard implements CanActivate {
 		return true;
 	}
 
-	// RFC 6750 3·RFC 9728 5.1: 클라이언트가 인가 서버를 찾아가도록 보호 리소스 메타데이터 주소를 알린다.
-	// 토큰을 보냈는데 틀렸으면(만료·변조·다른 aud·폐기) error="invalid_token"을 붙인다
+	// RFC 6750 3: 토큰을 보냈는데 틀렸으면(만료·변조·다른 aud·폐기) error="invalid_token"을 붙인다
 	private reject(reply: HttpReply, tokenSent: boolean): never {
-		const error = tokenSent ? ', error="invalid_token"' : '';
-		reply.header('www-authenticate', `Bearer resource_metadata="${this.resourceMetadata}"${error}`);
+		reply.header('www-authenticate', tokenSent ? 'Bearer error="invalid_token"' : 'Bearer');
 		throw new UnauthorizedException({ code: 'unauthenticated', message: '인증이 필요합니다.' });
 	}
 }

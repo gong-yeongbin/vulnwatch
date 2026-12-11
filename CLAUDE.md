@@ -4,7 +4,7 @@ vulnwatch(JS 의존성 보안 검사 서버와 Claude Code 훅용 CLI) 전용 �
 
 - `apps/server`: JS 의존성 보안 검사 서버(NestJS). 규칙은 `apps/server/CLAUDE.md`.
 - `apps/cli`: `vulnwatch` CLI(서버의 클라이언트, esbuild 단일 번들). 규칙은 `apps/cli/README.md`.
-- `apps/plugin`: Claude Code 플러그인(매니페스트·`hooks/hooks.json`·`.mcp.json`(서버 `/mcp` 연결)). build가 CLI 번들을 `bin/vulnwatch.js`로 복사한다(복사본은 git 제외).
+- `apps/plugin`: Claude Code 플러그인(매니페스트·`hooks/hooks.json`). MCP 서버는 두지 않는다. build가 CLI 번들을 `bin/vulnwatch.js`로 복사한다(복사본은 git 제외).
 - `.claude-plugin/marketplace.json`: 레포 루트를 플러그인 마켓플레이스로 쓴다(`./apps/plugin`).
 - `packages/{eslint-config,typescript-config}`: 공유 설정.
 - `.github/workflows/ci.yml`: PR마다 아래 완료 기준 + 서버 e2e.

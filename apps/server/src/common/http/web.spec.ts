@@ -57,7 +57,7 @@ describe('HTML', () => {
 			['header', 'cache-control', 'no-store'],
 			['redirect', '/device', 302],
 		]);
-		expect(HTML_HEADERS['content-security-policy']).toContain("frame-ancestors 'none'");
+		expect(HTML_HEADERS['content-security-policy']).toBe("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'");
 	});
 });
 

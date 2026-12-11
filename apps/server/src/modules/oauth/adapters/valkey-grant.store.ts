@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { sha256Hex } from '@/common/crypto/token';
 import { ValkeyService } from '@/infra/valkey/valkey.service';
-import type { AuthCodeGrant, DeviceGrant, GrantStore, PollState } from '../ports/grant.store';
+import type { DeviceGrant, GrantStore, PollState } from '../ports/grant.store';
 
 // 모든 키는 vulnwatch: 접두사 + 원문의 SHA-256 해시다. 키에도 값에도 코드 원문이 남지 않는다
-export const authCodeKey = (code: string) => `vulnwatch:oauth:code:${sha256Hex(code)}`;
 export const deviceKey = (deviceCode: string) => `vulnwatch:oauth:device:${sha256Hex(deviceCode)}`;
 export const userCodeKey = (userCode: string) => `vulnwatch:oauth:user-code:${sha256Hex(userCode)}`;
 const deviceClaimKey = (deviceCode: string) => `vulnwatch:oauth:device-claimed:${sha256Hex(deviceCode)}`;
@@ -17,14 +16,6 @@ const parse = <T>(raw: string | null): T | null => (raw === null ? null : (JSON.
 @Injectable()
 export class ValkeyGrantStore implements GrantStore {
 	constructor(private readonly valkey: ValkeyService) {}
-
-	async saveAuthCode(code: string, grant: AuthCodeGrant, ttlSec: number): Promise<void> {
-		await this.valkey.set(authCodeKey(code), JSON.stringify(grant), 'EX', ttlSec);
-	}
-
-	async takeAuthCode(code: string): Promise<AuthCodeGrant | null> {
-		return parse(await this.valkey.getdel(authCodeKey(code)));
-	}
 
 	async saveDevice(deviceCode: string, userCode: string, grant: DeviceGrant, ttlSec: number): Promise<void> {
 		// 사용자 코드 키의 값은 기기 코드 키(해시)다. 승인 화면은 기기 코드 원문을 모른다

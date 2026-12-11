@@ -23,13 +23,12 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   - 결과 줄은 Claude(`hookSpecificOutput.additionalContext`)와 사용자(`systemMessage`)에게 같이 보낸다. 건너뜀·로그인 안내(`node "<CLI 경로>" login`)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 번만 알린다(악성 차단은 매번). 서버가 정상 응답했을 때만 캐시를 고친다.
   - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`와 알린 결과 키만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
-- MCP: 플러그인의 `apps/plugin/.mcp.json`이 Claude Code를 서버 `/mcp`(도구 `check_packages`·`get_vulnerability`·`suggest_fix`)에 연결한다. CLI를 거치지 않고, 인증은 Claude Code가 OAuth로 직접 한다.
 
 ## 환경 변수
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `VULNWATCH_URL` | `https://vulnwatch.example.invalid` | 검사 서버 주소(운영 도메인을 정하면 기본값을 바꾼다). https만, http는 localhost만(로컬 개발: `http://localhost:3002`). 플러그인의 MCP 주소(`<값>/mcp`)도 이 값으로 정한다 |
+| `VULNWATCH_URL` | `https://vulnwatch.example.invalid` | 검사 서버 주소(운영 도메인을 정하면 기본값을 바꾼다). https만, http는 localhost만(로컬 개발: `http://localhost:3002`). |
 
 ## 규칙
 

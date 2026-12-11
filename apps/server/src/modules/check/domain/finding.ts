@@ -1,4 +1,4 @@
-// 검사 결과 한 건. 훅·MCP로 나가므로 정해진 필드만 둔다(설명 문장 같은 외부 텍스트는 넣지 않는다)
+// 검사 결과 한 건. 훅으로 나가므로 정해진 필드만 둔다(설명 문장 같은 외부 텍스트는 넣지 않는다)
 export type Verdict = 'malicious' | 'not_found' | 'suspicious' | 'vulnerable';
 
 export type Finding = {

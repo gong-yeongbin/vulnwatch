@@ -78,7 +78,7 @@ describe('검사 API', () => {
 		const anonymous = await request(app.getHttpServer()).post('/api/check').send({ packages: [] });
 		expect(anonymous.status).toBe(401);
 		expect(anonymous.body).toEqual({ code: 'unauthenticated', message: '인증이 필요합니다.' });
-		expect(anonymous.headers['www-authenticate']).toBe('Bearer resource_metadata="http://localhost:3002/.well-known/oauth-protected-resource"');
+		expect(anonymous.headers['www-authenticate']).toBe('Bearer');
 
 		expect((await check({ packages: [] })).status).toBe(200);
 	});

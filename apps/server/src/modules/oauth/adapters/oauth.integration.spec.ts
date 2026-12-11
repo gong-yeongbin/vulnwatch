@@ -10,7 +10,7 @@ import type { DeviceGrant } from '../ports/grant.store';
 import { PrismaClientRepository } from './prisma-client.repository';
 import { PrismaRefreshTokenRepository } from './prisma-refresh-token.repository';
 import { PrismaSigningKeyRepository } from './prisma-signing-key.repository';
-import { authCodeKey, deviceKey, userCodeKey, ValkeyGrantStore } from './valkey-grant.store';
+import { deviceKey, userCodeKey, ValkeyGrantStore } from './valkey-grant.store';
 import { KEY_ROTATION_LOCK_KEY, ValkeyKeyRotationLock } from './valkey-key-rotation.lock';
 
 // docker compose의 postgres(vulnwatch database)·valkey(1번) 위에서 본다(`pnpm docker:up` 선행).
@@ -37,12 +37,12 @@ describe('oauth 어댑터 (통합)', () => {
 		await valkey.onModuleDestroy();
 	});
 
-	it('마이그레이션이 CLI 클라이언트(device_code·refresh_token)를 넣어 두었다', async () => {
+	it('마이그레이션이 CLI 클라이언트(device_code·refresh_token)만 남겨 두었다. redirect_uris 컬럼은 없다', async () => {
 		const clients = new PrismaClientRepository(prisma);
-		expect(await clients.findById(CLI_CLIENT_ID)).toMatchObject({ grant_types: ['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token'], redirect_uris: [] });
-		const created = await clients.create({ id: `test-${randomUUID()}`, client_name: 'x', redirect_uris: ['https://a.example/cb'], grant_types: ['authorization_code'] });
-		expect(await clients.findById(created.id)).toEqual(created);
+		expect(await clients.findById(CLI_CLIENT_ID)).toMatchObject({ grant_types: ['urn:ietf:params:oauth:grant-type:device_code', 'refresh_token'] });
 		expect(await clients.findById('none')).toBeNull();
+		const columns = await prisma.$queryRaw<{ column_name: string }[]>`SELECT column_name FROM information_schema.columns WHERE table_name = 'oauth_clients'`;
+		expect(columns.map((c) => c.column_name).sort()).toEqual(['client_name', 'created_at', 'grant_types', 'id']);
 	});
 
 	it('리프레시 토큰은 해시만 저장한다. 원문 컬럼이 없고 계열·폐기 시각 컬럼이 있다 (T65)', async () => {
@@ -111,20 +111,6 @@ describe('oauth 어댑터 (통합)', () => {
 		expect((await Promise.all([lock.runExclusive(task), lock.runExclusive(task)])).sort()).toEqual([false, true]);
 		expect(runs).toBe(1);
 		expect(await valkey.exists(KEY_ROTATION_LOCK_KEY)).toBe(0);
-	});
-
-	it('인가 코드: 키는 vulnwatch: + 해시, 키·값에 원문이 없고 수명 약 60초, 한 번만 꺼낸다 (T75)', async () => {
-		const grants = new ValkeyGrantStore(valkey);
-		const code = `code-${randomUUID()}`;
-		await grants.saveAuthCode(code, { client_id: 'c', redirect_uri: 'https://a.example/cb', code_challenge: 'ch', user_id: 1 }, 60);
-		const key = authCodeKey(code);
-		expect(key).toBe(`vulnwatch:oauth:code:${sha256Hex(code)}`);
-		expect(key).not.toContain(code);
-		expect(await valkey.get(key)).not.toContain(code);
-		expect(await valkey.ttl(key)).toBeGreaterThan(55);
-		expect(await valkey.ttl(key)).toBeLessThanOrEqual(60);
-		expect(await grants.takeAuthCode(code)).toMatchObject({ client_id: 'c', user_id: 1 });
-		expect(await grants.takeAuthCode(code)).toBeNull();
 	});
 
 	it('기기 코드: 사용자 코드로 찾고, 승인을 기록하면 사용자 코드는 지우되 기기 코드는 남은 수명을 지킨다. 토큰은 한 번만 (T82)', async () => {

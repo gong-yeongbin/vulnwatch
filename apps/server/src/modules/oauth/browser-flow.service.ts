@@ -5,10 +5,9 @@ import type { HttpRequest } from '@/common/http/request';
 import type { Session } from '@/modules/account/ports/session.store';
 import { USER_REPOSITORY, type UserRepository } from '@/modules/account/ports/user.repository';
 import { SessionService } from '@/modules/account/session.service';
-import { type AuthorizeParams, AuthorizationService } from './authorization.service';
 import { DeviceService } from './device.service';
 import { field, type OAuthBody } from './token-endpoint.service';
-import { consentPage, deviceConfirmPage, messagePage, userCodePage } from './views';
+import { deviceConfirmPage, messagePage, userCodePage } from './views';
 
 const page = (status: number, html: string): PageResult => ({ kind: 'page', status, html });
 const SESSION_EXPIRED = page(401, messagePage('다시 시도하세요', '로그인 세션이 만료됐습니다. 처음부터 다시 시도하세요.'));
@@ -19,50 +18,15 @@ const failureSubject = (userId: number) => `user:${userId}`;
 
 const asBody = (body: unknown): OAuthBody => (typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as OAuthBody) : {});
 
-// 브라우저 화면: authorize 동의, 기기 승인. 로그인 세션이 없으면 Google 로그인으로 보냈다가 돌아온다.
+// 브라우저 화면: 기기 승인. 로그인 세션이 없으면 Google 로그인으로 보냈다가 돌아온다.
 // 폼은 세션의 CSRF 토큰을 함께 보내야 처리한다
 @Injectable()
 export class BrowserFlowService {
 	constructor(
 		private readonly sessions: SessionService,
-		private readonly authorization: AuthorizationService,
 		private readonly devices: DeviceService,
 		@Inject(USER_REPOSITORY) private readonly users: UserRepository,
 	) {}
-
-	async authorizePage(query: AuthorizeParams, request: HttpRequest): Promise<PageResult> {
-		// 같은 이름이 여러 번 온 값(배열)은 없는 것으로 본다
-		const params = Object.fromEntries(Object.entries(query ?? {}).filter(([, value]) => typeof value === 'string')) as AuthorizeParams;
-		const checked = await this.authorization.check(params);
-		if (checked.kind === 'error_page') return page(400, messagePage('요청을 처리할 수 없습니다', checked.message));
-		if (checked.kind === 'redirect') return { kind: 'redirect', url: checked.url };
-		const session = await this.sessions.current(request);
-		if (!session) return this.toLogin(request);
-		const email = await this.emailOf(session);
-		if (!email) return this.toLogin(request);
-		return page(200, consentPage(checked.request, email, session.csrf));
-	}
-
-	// 동의 폼 제출. 화면을 그린 뒤 값이 바뀌었을 수 있어 처음부터 다시 검사한다
-	async authorizeSubmit(rawBody: unknown, request: HttpRequest): Promise<PageResult> {
-		const body = asBody(rawBody);
-		const session = await this.sessions.current(request);
-		if (!session) return SESSION_EXPIRED;
-		if (!safeEqual(field(body, 'csrf') ?? '', session.csrf)) return CSRF_FAILED;
-		const checked = await this.authorization.check({
-			response_type: 'code',
-			code_challenge_method: 'S256',
-			client_id: field(body, 'client_id'),
-			redirect_uri: field(body, 'redirect_uri'),
-			code_challenge: field(body, 'code_challenge'),
-			state: field(body, 'state'),
-			resource: field(body, 'resource'),
-		});
-		if (checked.kind === 'error_page') return page(400, messagePage('요청을 처리할 수 없습니다', checked.message));
-		if (checked.kind === 'redirect') return { kind: 'redirect', url: checked.url };
-		const url = field(body, 'decision') === 'approve' ? await this.authorization.approve(checked.request, session.user_id) : this.authorization.deny(checked.request);
-		return { kind: 'redirect', url };
-	}
 
 	async devicePage(userCode: string | undefined, request: HttpRequest): Promise<PageResult> {
 		const session = await this.sessions.current(request);
