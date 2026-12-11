@@ -1,6 +1,13 @@
 import { escapeHtml, hiddenInputs, page } from '@/common/http/html';
 import type { DeviceGrant } from './ports/grant.store';
 
+// 요청 시각을 한국 시간(UTC+9)으로 보인다. 저장 값은 ISO(UTC)다
+const SEOUL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+export const formatSeoulTime = (iso: string): string => {
+	const date = new Date(iso);
+	return Number.isNaN(date.getTime()) ? iso : `${SEOUL.format(date)} (UTC+9)`;
+};
+
 export const messagePage = (title: string, message: string) => page(title, `<p>${escapeHtml(message)}</p>`);
 
 // 코드 입력 화면. 링크 없이 /device로 왔거나 링크의 코드가 틀렸을 때만 보인다(vulnwatch login 명령은 코드를 출력한다)
@@ -24,7 +31,7 @@ export function deviceConfirmPage(userCode: string, grant: DeviceGrant, email: s
 <p class="muted">Claude Code에서 직접 연 링크일 때만 승인하세요. 아래 요청 정보가 낯설면 거부하세요.</p>
 <dl><dt>기기</dt><dd>${escapeHtml(grant.user_agent || '알 수 없음')}</dd>
 <dt>IP</dt><dd>${escapeHtml(grant.ip)}</dd>
-<dt>요청 시각</dt><dd>${escapeHtml(grant.created_at)}</dd></dl>
+<dt>요청 시각</dt><dd>${escapeHtml(formatSeoulTime(grant.created_at))}</dd></dl>
 <form method="post" action="/device/confirm">${hiddenInputs({ csrf, user_code: userCode })}
 <div class="actions"><button type="submit" name="decision" value="approve" class="primary">승인</button>
 <button type="submit" name="decision" value="deny">거부</button></div>

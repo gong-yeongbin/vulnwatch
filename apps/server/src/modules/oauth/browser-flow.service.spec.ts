@@ -47,7 +47,7 @@ describe('BrowserFlowService: 기기 승인', () => {
 		expect(confirm).toMatchObject({ kind: 'page', status: 200 });
 		expect(html(confirm)).toContain('vulnwatch/0.0.1 &#60;script&#62;');
 		expect(html(confirm)).toContain('10.9.8.7');
-		expect(html(confirm)).toContain(NOW.toISOString());
+		expect(html(confirm)).toContain('2026-12-10 09:00:00 (UTC+9)');
 
 		const approved = await flow.deviceConfirm({ csrf: CSRF, user_code: started.user_code, decision: 'approve' }, request('/device/confirm'));
 		expect(approved).toMatchObject({ status: 200 });

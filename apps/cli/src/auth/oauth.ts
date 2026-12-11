@@ -6,12 +6,17 @@ export const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 
 export type FormResponse = { status: number; body: Record<string, unknown> };
 
+const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
+// 기기 승인 화면에 보일 기기 정보. OS·CPU·Node 버전만 담는다(호스트 이름·사용자 이름은 보내지 않는다)
+export const userAgent = (platform: NodeJS.Platform, arch: string, node: string): string => `vulnwatch-cli (${OS_NAMES[platform] ?? platform} ${arch}; Node ${node})`;
+const USER_AGENT = userAgent(process.platform, process.arch, process.versions.node);
+
 // OAuth 엔드포인트에 form으로 보낸다. 네트워크 오류·시간 초과는 status 0, error 'network_error'
 export async function postForm(serverUrl: string, path: string, form: Record<string, string>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<FormResponse> {
 	try {
 		const response = await fetch(`${serverUrl}${path}`, {
 			method: 'POST',
-			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': USER_AGENT },
 			body: new URLSearchParams(form),
 			signal: AbortSignal.timeout(timeoutMs),
 		});

@@ -7,6 +7,7 @@ import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, loggedIn, NOW, runHookCo
 import { MemoryStore } from '../../test/memory-store';
 import { login } from '../cli/login';
 import { Link } from './link';
+import { userAgent } from './oauth';
 import { Session } from './session';
 
 const fakeJwt = (payload: object) => `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.s`;
@@ -16,9 +17,11 @@ const TOKENS = { access_token: fakeJwt({ email: 'dev@example.com' }), refresh_to
 let issued = 0;
 let tokenResponse: () => Response = () => HttpResponse.json({ error: 'authorization_pending' }, { status: 400 });
 let checked: string[][] = [];
+let agents: (string | null)[] = [];
 const server = setupServer(
-	http.post(`${SERVER}/oauth/device/code`, () => {
+	http.post(`${SERVER}/oauth/device/code`, ({ request }) => {
 		issued += 1;
+		agents.push(request.headers.get('user-agent'));
 		return HttpResponse.json({ ...DEVICE_CODE, device_code: `dc-${issued}` });
 	}),
 	http.post(`${SERVER}/oauth/token`, () => tokenResponse()),
@@ -56,9 +59,12 @@ describe('Link: 훅 로그인 요청', () => {
 	it('요청을 만들어 서버 주소별로 기기 코드·사용자 코드·링크·만료 시각만 저장한다(파일 600). 유효한 요청이 있으면 같은 링크를 created false로', async () => {
 		const link = new Link(SERVER, home, () => now);
 		expect(await link.pending()).toBeNull();
+		agents = [];
 		expect(await link.start()).toEqual({ user_code: 'BCDF-GHJK', url: URL_, created: true });
 		expect(await link.start()).toEqual({ user_code: 'BCDF-GHJK', url: URL_, created: false });
 		expect(issued).toBe(1);
+		// 승인 화면의 기기 정보: OS·CPU·Node 버전만
+		expect(agents).toEqual([userAgent(process.platform, process.arch, process.versions.node)]);
 		expect(await readPending()).toEqual({ [SERVER]: { device_code: 'dc-1', user_code: 'BCDF-GHJK', url: URL_, expires_at: NOW + 300_000 } });
 		expect((await stat(pendingFile())).mode & 0o777).toBe(0o600);
 
@@ -273,5 +279,14 @@ describe('훅: 로그인 링크 흐름', () => {
 		expect((await prompt(store, '/vulnwatch:status')).json[0]!.reason).toContain(`승인을 기다리는 중: ${LOGIN_LINK}`);
 		// 명령이 아닌 프롬프트는 로그인 안내 흐름으로 간다
 		expect((await prompt(store, '/vulnwatch:statusx')).json).toEqual([connectBlock]);
+	});
+});
+
+describe('userAgent', () => {
+	it('OS 이름·CPU·Node 버전만 담는다', () => {
+		expect(userAgent('darwin', 'arm64', '24.3.0')).toBe('vulnwatch-cli (macOS arm64; Node 24.3.0)');
+		expect(userAgent('win32', 'x64', '24.0.0')).toBe('vulnwatch-cli (Windows x64; Node 24.0.0)');
+		expect(userAgent('linux', 'x64', '24.0.0')).toBe('vulnwatch-cli (Linux x64; Node 24.0.0)');
+		expect(userAgent('freebsd', 'x64', '24.0.0')).toBe('vulnwatch-cli (freebsd x64; Node 24.0.0)');
 	});
 });

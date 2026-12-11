@@ -11,6 +11,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   lock이 여럿이면 package.json `packageManager`가 가리키는 매니저의 것, 없으면 npm → pnpm → yarn → bun 순서로 고른다.
   문제 있는 패키지만 한 줄씩 출력하고, lock이 없거나 읽지 못하거나 서버가 응답하지 않으면 건너뛴다는 한 줄을 낸다. 종료 코드는 0이다.
 - `vulnwatch login`: Device Flow로 로그인한다. 주소와 코드를 출력하고, 브라우저에서 Google 로그인 → 승인할 때까지 폴링한다(`slow_down`이면 간격 +5초).
+  OAuth 요청은 User-Agent `vulnwatch-cli (<OS> <CPU>; Node <버전>)`를 보낸다. 서버 승인 화면의 기기 정보로 보이고, 호스트 이름·사용자 이름은 보내지 않는다(`src/auth/oauth.ts`).
   거부·만료면 안내를 내고 종료 코드 1.
 - `vulnwatch status`: 서버 주소, 계정, 액세스 토큰 만료 시각, 저장 위치를 낸다(토큰 원문은 내지 않는다). 로그인하지 않았으면 종료 코드 1.
 - `scan`은 토큰이 만료 60초 전이면 미리 재발급하고, 401이면 재발급 뒤 한 번만 다시 보낸다. 그래도 안 되면 `login` 안내를 내고 건너뛴다(종료 코드 0).
