@@ -1,0 +1,5 @@
+{
+  "enabledPlugins": {
+    "vulnwatch@vulnwatch": true
+  }
+}

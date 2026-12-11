@@ -46,28 +46,32 @@ describe('NpmRegistry (통합)', () => {
 		await valkey.onModuleDestroy();
 	});
 
-	it('버전 목록·latest·생성일·주간 다운로드를 받고, 두 번째는 캐시에서 준다 (T37)', async () => {
+	// @scope/pkg는 2026-12-01 생성. NOW 기준 30일 이내(새 패키지), lodash는 2012년 생성
+	const NOW = new Date('2026-12-11T00:00:00Z');
+
+	it('버전 목록·latest·생성일을 받고, 오래된 패키지는 다운로드 수를 묻지 않는다(null). 두 번째는 캐시에서 준다 (T37)', async () => {
 		const expected = {
 			status: 'found',
 			versions: ['4.17.19', '4.17.20', '4.17.21'],
 			latest: '4.17.21',
 			createdAt: new Date('2012-04-23T16:37:11.912Z'),
-			weeklyDownloads: 50_000_000,
+			weeklyDownloads: null,
 		};
-		expect(await registry.lookup('lodash')).toEqual(expected);
-		expect(await registry.lookup('lodash')).toEqual(expected);
+		expect(await registry.lookup('lodash', NOW)).toEqual(expected);
+		expect(await registry.lookup('lodash', NOW)).toEqual(expected);
 
-		// registry·다운로드 각 한 번
-		expect(requests).toHaveLength(2);
+		// registry 한 번만(다운로드 API는 부르지 않는다)
+		expect(requests).toEqual([`${REGISTRY_URL}/lodash`]);
 		expect(registryCacheKey('lodash').startsWith('vulnwatch:')).toBe(true);
 		const ttl = await valkey.ttl(registryCacheKey('lodash'));
 		expect(ttl).toBeGreaterThan(0);
 		expect(ttl).toBeLessThanOrEqual(FOUND_TTL_SEC);
 	});
 
-	it('scope 이름은 /를 %2F로 바꿔 조회한다', async () => {
-		expect(await registry.lookup('@scope/pkg')).toMatchObject({ status: 'found', latest: '1.0.0' });
-		expect(requests).toContain(`${DOWNLOADS_URL}/@scope/pkg`);
+	it('scope 이름은 /를 %2F로 바꿔 조회하고, 새 패키지는 다운로드 수도 받아 캐시한다', async () => {
+		expect(await registry.lookup('@scope/pkg', NOW)).toMatchObject({ status: 'found', latest: '1.0.0', weeklyDownloads: 50_000_000 });
+		expect(requests).toEqual([`${REGISTRY_URL}/@scope%2Fpkg`, `${DOWNLOADS_URL}/@scope/pkg`]);
+		expect(await valkey.exists(registryCacheKey('@scope/pkg'))).toBe(1);
 	});
 
 	it('404는 "없음"이고 짧게 캐시한다 (T38)', async () => {
@@ -86,15 +90,13 @@ describe('NpmRegistry (통합)', () => {
 		}
 	}, 10_000);
 
-	it('다운로드 API가 실패하면 다운로드 수만 null, 404면 0', async () => {
-		downloads = () => new HttpResponse(null, { status: 503 });
-		expect(await registry.lookup('lodash')).toMatchObject({ status: 'found', weeklyDownloads: null });
-		// 장애 결과라 캐시하지 않는다
-		expect(await valkey.exists(registryCacheKey('lodash'))).toBe(0);
+	it('새 패키지의 다운로드 API가 실패(429 등)하면 다운로드 수만 null이고 캐시하지 않는다. 404면 0', async () => {
+		downloads = () => new HttpResponse(null, { status: 429 });
+		expect(await registry.lookup('@scope/pkg', NOW)).toMatchObject({ status: 'found', weeklyDownloads: null });
+		expect(await valkey.exists(registryCacheKey('@scope/pkg'))).toBe(0);
 
-		await clearCache();
 		downloads = () => new HttpResponse(null, { status: 404 });
-		expect(await registry.lookup('lodash')).toMatchObject({ status: 'found', weeklyDownloads: 0 });
+		expect(await registry.lookup('@scope/pkg', NOW)).toMatchObject({ status: 'found', weeklyDownloads: 0 });
 	});
 });
 
