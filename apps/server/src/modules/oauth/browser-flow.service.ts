@@ -65,7 +65,7 @@ export class BrowserFlowService {
 			return page(400, messagePage('요청을 처리할 수 없습니다', '링크가 만료됐거나 이미 처리됐습니다. Claude Code에서 /vulnwatch:login으로 다시 시도하세요.'));
 		}
 		return approve
-			? page(200, messagePage('연결했습니다', 'Claude Code로 돌아가 프롬프트를 다시 보내세요. 이 창은 닫아도 됩니다.'))
+			? page(200, messagePage('✅ Connected', 'Head back to Claude Code and pick up where you left off.'))
 			: page(200, messagePage('거부했습니다', '기기 연결을 거부했습니다.'));
 	}
 

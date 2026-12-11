@@ -51,7 +51,8 @@ describe('BrowserFlowService: 기기 승인', () => {
 
 		const approved = await flow.deviceConfirm({ csrf: CSRF, user_code: started.user_code, decision: 'approve' }, request('/device/confirm'));
 		expect(approved).toMatchObject({ status: 200 });
-		expect(html(approved)).toContain('Claude Code로 돌아가 프롬프트를 다시 보내세요');
+		expect(html(approved)).toContain('<h1>✅ Connected</h1>');
+		expect(html(approved)).toContain('Head back to Claude Code and pick up where you left off.');
 		expect((await devices.poll(started.device_code, CLI_CLIENT_ID, NOW)).access_token).toEqual(expect.any(String));
 		// 이미 처리한 코드는 다시 처리하지 않는다
 		expect(await flow.deviceConfirm({ csrf: CSRF, user_code: started.user_code, decision: 'approve' }, request('/device/confirm'))).toMatchObject({ status: 400 });
