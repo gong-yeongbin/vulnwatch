@@ -90,6 +90,10 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter vulnwatch-server build && pnpm --filter vulnwatch-server import-osv`.
   그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분을 받는다(Valkey 락 `vulnwatch:lock:collect`).
 - EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → 취약이고, 취약끼리는 GHSA 심각도 순(`check/domain/finding.ts`).
-- npm registry는 조회하지 않는다(2026-12-11 결정). 검사는 OSV 데이터(DB)만 본다. 판정은 악성(이름만)·취약(정확한 버전만) 둘이고,
+- npm registry는 조회하지 않는다(2026-12-11 결정). 검사는 OSV 데이터(DB)만 본다. 판정은 악성·취약 둘이고,
   "존재하지 않음"·"의심"(registry·다운로드 API)은 뺐다. registry 조회가 검사 시간 대부분을 차지했고(lock 전체 수 초~십수 초, 다운로드 API 429), 부가 판정이라서다.
+- 악성 신고(MAL-)도 OSV의 범위·버전 목록을 그대로 적재한다(2026-12-11 결정). 특정 버전만 감염된 정상 패키지(chalk·debug 등 2025-09 공급망 공격)를
+  전체 악성으로 보면 정상 버전 설치까지 막기 때문이다. 범위·버전이 하나도 없는 신고만 패키지 전체로 본다(`collect/domain/osv-record.ts`).
+  버전이 없거나 범위인 요청은 모든 버전을 덮는 신고(`introduced: 0`, 끝 없음)만 악성으로 본다(`check/domain/check-package.ts`).
+  이 규칙을 바꾸면 기존 적재 데이터에는 `import-osv`를 다시 돌려야 반영된다.
 - 통합·e2e 테스트는 `vulnwatch_test` database의 테이블(vulnerabilities 등)을 비우고 쓴다. 개발 database(`vulnwatch`)의 적재 데이터는 그대로다.

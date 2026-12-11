@@ -22,12 +22,21 @@ describe('toVulnerability', () => {
 		expect(v.ranges).toHaveLength(7);
 	});
 
-	it('MAL- 레코드는 악성으로 표시하고 그 패키지 전체 버전을 덮는다', () => {
+	it('MAL- 레코드는 악성으로 표시하고 OSV에 적힌 버전 목록을 그대로 둔다', () => {
 		const v = toVulnerability(osvFixture('MAL-2023-1'))!;
 
 		expect(v.malicious).toBe(true);
 		expect(v.severity).toBeNull();
-		expect(v.ranges).toEqual([{ package: '@hyperion-util/cookies', introduced: '0', fixed: null, last_affected: null, versions: [] }]);
+		expect(v.ranges).toEqual([{ package: '@hyperion-util/cookies', introduced: null, fixed: null, last_affected: null, versions: ['77.77.79'] }]);
+	});
+
+	it('MAL- 레코드의 범위는 그대로, 범위·버전이 하나도 없으면 패키지 전체로 본다', () => {
+		const mal = { id: 'MAL-2099-9', modified: '2024-01-01T00:00:00Z' };
+		const ranged = toVulnerability({ ...mal, affected: [{ package: { name: 'a', ecosystem: 'npm' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '1.2.2' }] }] }] })!;
+		expect(ranged.ranges).toEqual([{ package: 'a', introduced: '1.2.2', fixed: null, last_affected: null, versions: [] }]);
+
+		const bare = toVulnerability({ ...mal, affected: [{ package: { name: 'a', ecosystem: 'npm' } }] })!;
+		expect(bare.ranges).toEqual([{ package: 'a', introduced: '0', fixed: null, last_affected: null, versions: [] }]);
 	});
 
 	it('필수 필드가 빠졌거나 패키지 이름이 npm 규칙에 맞지 않으면 null', () => {

@@ -26,7 +26,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
     입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 프롬프트를 막아(`decision: block`) 모델 차례 없이 안내만 보인다.
   - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사한다. lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
   - PreToolUse(Bash 설치 명령): 확인된 악성이면 매번 차단(`permissionDecision: deny`). 그 밖의 결과는 내지 않는다(취약은 설치 뒤 PostToolUse가 알린다).
-  - 판정은 악성·취약 둘이다(서버는 OSV 데이터만 본다). 버전이 없거나 범위(`package.json`, 버전 없는 설치 명령)면 서버는 악성만 본다.
+  - 판정은 악성·취약 둘이다(서버는 OSV 데이터만 본다). 버전이 없거나 범위(`package.json`, 버전 없는 설치 명령)면 서버는 모든 버전을 덮는 악성 신고만 본다(특정 버전만 감염된 신고는 설치 뒤 lock으로 잡는다).
   - PostToolUse: Edit·Write한 `package.json`(그 파일의 폴더 기준) 또는 lock을 바꾸는 명령(npm `install`·`i`·`add`·`ci`·`update`, pnpm `add`·`install`·`i`·`update`·`up`·`upgrade`, yarn(하위 명령 없음)·`add`·`install`·`up`·`upgrade`, bun `add`·`a`·`install`·`i`·`update`) 뒤 `cwd` lock에서 지난번과 달라진 항목만 검사한다. 명령 안의 `cd`는 따라가지 않는다.
   - 결과 줄은 Claude(`hookSpecificOutput.additionalContext`)와 사용자(`systemMessage`)에게 같이 보낸다. 건너뜀·로그인 안내(로그인 링크)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 번만 알린다(악성 차단은 매번). 서버가 정상 응답했을 때만 캐시를 고친다.

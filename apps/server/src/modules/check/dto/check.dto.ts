@@ -11,7 +11,7 @@ export class PackageDto {
 	@MaxLength(1000)
 	name: string;
 
-	// 정확한 버전이면 취약점까지 본다. 없거나 범위(^4.17.0)면 악성만 본다
+	// 정확한 버전이면 취약점까지 본다. 없거나 범위(^4.17.0)면 모든 버전을 덮는 악성 신고만 본다
 	@IsOptional()
 	@IsString()
 	@MaxLength(256)

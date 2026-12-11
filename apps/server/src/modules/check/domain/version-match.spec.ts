@@ -1,4 +1,4 @@
-import { type AffectedRange, isAffected } from './version-match';
+import { type AffectedRange, coversAllVersions, isAffected } from './version-match';
 
 const range = (r: Partial<AffectedRange>): AffectedRange => ({ introduced: null, fixed: null, last_affected: null, versions: [], ...r });
 
@@ -37,5 +37,15 @@ describe('isAffected', () => {
 		expect(isAffected('1.0.0', range({ introduced: '0', fixed: 'garbage' }))).toBe(false);
 		expect(isAffected('1.0.0', range({ introduced: '0', last_affected: 'garbage' }))).toBe(false);
 		expect(isAffected('1.0.0', range({}))).toBe(false);
+	});
+});
+
+describe('coversAllVersions', () => {
+	it('introduced 0이고 끝·버전 목록이 없을 때만 참', () => {
+		expect(coversAllVersions(range({ introduced: '0' }))).toBe(true);
+		expect(coversAllVersions(range({ introduced: '1.0.0' }))).toBe(false);
+		expect(coversAllVersions(range({ introduced: '0', fixed: '2.0.0' }))).toBe(false);
+		expect(coversAllVersions(range({ introduced: '0', last_affected: '2.0.0' }))).toBe(false);
+		expect(coversAllVersions(range({ versions: ['1.0.0'] }))).toBe(false);
 	});
 });

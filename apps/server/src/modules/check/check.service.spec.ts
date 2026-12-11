@@ -7,7 +7,7 @@ const advisory = (id: string, pkg: string, malicious = false): Advisory => ({
 	package: pkg,
 	malicious,
 	severity: 'HIGH',
-	range: { introduced: '0', fixed: '2.0.0', last_affected: null, versions: [] },
+	range: { introduced: '0', fixed: malicious ? null : '2.0.0', last_affected: null, versions: [] },
 });
 
 function setup(advisories: Advisory[]) {

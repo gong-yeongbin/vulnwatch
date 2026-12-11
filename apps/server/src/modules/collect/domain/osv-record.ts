@@ -54,13 +54,14 @@ function toRanges(name: string, events: z.infer<typeof event>[]): AffectedRange[
 	return ranges;
 }
 
+// 악성 신고도 OSV에 적힌 범위·버전을 그대로 둔다(특정 버전만 감염된 정상 패키지가 많다. chalk@5.6.1 등).
+// 범위·버전이 하나도 없는 악성 신고만 패키지 전체로 본다
 function toAffected(entry: z.infer<typeof affected>, malicious: boolean): AffectedRange[] {
 	const name = entry.package.name;
-	// 악성 패키지는 알려진 버전만이 아니라 그 패키지 전체를 덮는다
-	if (malicious) return [{ package: name, introduced: '0', fixed: null, last_affected: null, versions: [] }];
 	const ranges = (entry.ranges ?? []).filter((range) => range.type === 'SEMVER').flatMap((range) => toRanges(name, range.events));
 	if (ranges.length > 0) return ranges;
 	if (entry.versions?.length) return [{ package: name, introduced: null, fixed: null, last_affected: null, versions: entry.versions }];
+	if (malicious) return [{ package: name, introduced: '0', fixed: null, last_affected: null, versions: [] }];
 	return [];
 }
 

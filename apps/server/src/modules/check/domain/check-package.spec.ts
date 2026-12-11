@@ -19,7 +19,21 @@ describe('checkPackage', () => {
 		expect(checkPackage({ name: 'lodash', version: '4.17.20' }, twoRanges)).toHaveLength(1);
 	});
 
-	it('악성이면 버전과 상관없이 악성만 낸다(버전이 없어도)', () => {
+	it('특정 버전만 감염된 악성 신고는 그 버전일 때만 악성, 버전을 모르면 내지 않는다', () => {
+		const infected: Advisory = { id: 'MAL-2', package: 'chalk', malicious: true, severity: null, range: { introduced: null, fixed: null, last_affected: null, versions: ['5.6.1'] } };
+		const later: Advisory = { ...infected, id: 'MAL-3', range: { introduced: '9.0.0', fixed: null, last_affected: null, versions: [] } };
+		expect(checkPackage({ name: 'chalk', version: '5.6.1' }, [infected, later])).toEqual([
+			{ verdict: 'malicious', package: 'chalk', version: '5.6.1', id: 'MAL-2', severity: null, fixed: null },
+		]);
+		expect(checkPackage({ name: 'chalk', version: '5.6.2' }, [infected, later])).toEqual([]);
+		for (const version of [undefined, '^5.0.0']) expect(checkPackage({ name: 'chalk', version }, [infected, later])).toEqual([]);
+		// 악성 신고는 취약으로 내지 않는다
+		expect(checkPackage({ name: 'chalk', version: '9.1.0' }, [later, { ...ghsa, package: 'chalk', id: 'GHSA-2', range: { ...ghsa.range, fixed: null } }])).toEqual([
+			{ verdict: 'malicious', package: 'chalk', version: '9.1.0', id: 'MAL-3', severity: null, fixed: null },
+		]);
+	});
+
+	it('모든 버전을 덮는 악성 신고는 버전과 상관없이 악성만 낸다(버전이 없어도)', () => {
 		const mal: Advisory = { id: 'MAL-1', package: 'evil', malicious: true, severity: null, range: { introduced: '0', fixed: null, last_affected: null, versions: [] } };
 		expect(checkPackage({ name: 'evil' }, [mal, mal, { ...ghsa, package: 'evil' }])).toEqual([
 			{ verdict: 'malicious', package: 'evil', version: null, id: 'MAL-1', severity: null, fixed: null },

@@ -52,6 +52,10 @@ describe('검사 API', () => {
 		await prisma.vulnerabilities.create({
 			data: { id: 'MAL-2099-1', summary: 'Malicious code in deps-test-evil', malicious: true, modified, affected_ranges: { create: [{ package: 'deps-test-evil', introduced: '0' }] } },
 		});
+		// 정상 패키지의 특정 버전만 감염된 신고(chalk@5.6.1 같은 경우)
+		await prisma.vulnerabilities.create({
+			data: { id: 'MAL-2099-2', summary: 'Malicious code in deps-test-hijacked', malicious: true, modified, affected_ranges: { create: [{ package: 'deps-test-hijacked', versions: ['2.0.1'] }] } },
+		});
 	});
 
 	afterAll(async () => {
@@ -87,7 +91,12 @@ describe('검사 API', () => {
 		});
 	});
 
-	it('버전이 없거나 범위면 취약점은 보지 않고, 악성은 이름으로 본다', async () => {
+	it('특정 버전만 감염된 패키지는 그 버전만 악성, 버전이 없거나 다른 버전이면 결과 없음', async () => {
+		const response = await check({ packages: [{ name: 'deps-test-hijacked', version: '2.0.1' }, { name: 'deps-test-hijacked', version: '2.0.2' }, { name: 'deps-test-hijacked' }] });
+		expect(response.body).toEqual({ results: [{ verdict: 'malicious', package: 'deps-test-hijacked', version: '2.0.1', id: 'MAL-2099-2', severity: null, fixed: null }] });
+	});
+
+	it('버전이 없거나 범위면 취약점은 보지 않고, 악성은 모든 버전을 덮는 신고만 본다', async () => {
 		const response = await check({ packages: [{ name: 'lodash' }, { name: 'lodash', version: '^4.17.0' }, { name: 'deps-test-evil' }] });
 		expect(response.body).toEqual({ results: [{ verdict: 'malicious', package: 'deps-test-evil', version: null, id: 'MAL-2099-1', severity: null, fixed: null }] });
 	});
