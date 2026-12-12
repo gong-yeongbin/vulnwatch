@@ -28,7 +28,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   - 브라우저 열기(`src/io/browser.ts`): 사용자가 `/vulnwatch:login`을 입력했을 때만 연다(요청 없이 탭이 뜨지 않게). 서버와 같은 출처의 http(s) 링크만, 셸 없이(macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`, Linux `xdg-open`은 `DISPLAY`·`WAYLAND_DISPLAY`가 있을 때만) 띄우고 기다리지 않는다.
     SSH 세션(`SSH_CONNECTION`·`SSH_TTY`)에서는 열지 않는다. 열지 못하면 링크 안내만 남는다.
     입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`·`/vulnwatch:scan`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 프롬프트를 막아(`decision: block`) 모델 차례 없이 안내만 보인다.
-    `/vulnwatch:scan`은 `cwd` lock 전체를 검사해 캐시 `findings`를 새로 쓰고(SessionStart와 같다) 결과 전부를 낸다(`once` 설정과 상관없이, 없으면 "✅ vulnwatch: no issues found"). 로그인 전이면 링크, lock이 없거나 서버 장애면 그 안내를 낸다.
+    `/vulnwatch:scan`은 `cwd` lock 전체를 검사해 캐시 `findings`를 새로 쓰고(SessionStart와 같다) 결과 전부를 낸다(`once` 설정과 상관없이, 없으면 "✅ vulnwatch: no issues found"). 5분 안에 검사했고 lock의 모든 항목을 이미 검사했으면 서버에 묻지 않고 캐시 결과에 "(scanned N min ago, reusing the results)"를 붙여 낸다. 로그인 전이면 링크, lock이 없거나 서버 장애면 그 안내를 낸다.
   - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사해 캐시 `findings`를 새로 쓴다. 마지막 전체 검사(`scannedAt`)가 6시간 안이고 lock의 모든 항목을 이미 검사했으면 서버에 묻지 않는다(경고는 캐시에서 계속 보인다). 결과는 내지 않는다(첫 프롬프트가 보인다). lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
   - FileChanged(matcher `package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock`): Claude Code가 연 폴더의 그 파일이 디스크에서 바뀌면(`change`·`add`, 지움은 무시) 불린다.
     Claude의 도구, `!` 명령, 다른 터미널 어느 쪽이 바꿨든 같다. 바뀐 파일의 폴더 기준으로 `package.json`이면 그 이름@범위, lock이면 그 폴더에서 고른 lock에서 지난번과 달라진 항목만 검사하고, 캐시를 지금 lock 기준으로 맞춘다(lock에서 빠진 항목은 검사 기록·결과에서 지워 더 보이지 않고, 다시 설치하면 다시 검사한다).

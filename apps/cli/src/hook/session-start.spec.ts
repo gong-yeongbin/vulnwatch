@@ -8,7 +8,7 @@ import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, NOW, readCacheFile, runH
 import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 import { findingsMessage } from './output';
-import { SCAN_INTERVAL_MS } from './session-start';
+import { SCAN_COOLDOWN_MS, SCAN_INTERVAL_MS } from './session-start';
 
 type Sent = { name: string; version?: string };
 const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21' });
@@ -178,6 +178,40 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect(sent.flat()).toHaveLength(2);
 			expect(await shown()).toEqual([LINE_1]);
 			expect((await scan(undefined, '  /vulnwatch:scan 아무거나')).json[0]!.decision).toBe('block');
+		});
+
+		it('5분 안에 검사했고 lock이 그대로면 서버에 묻지 않고 캐시 결과를 보인다. 지났거나 lock에 새 항목이 있으면 다시 검사한다', async () => {
+			const first = findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]).slice(1);
+			await scan();
+			expect(sent.flat()).toHaveLength(2);
+
+			// 방금 검사: 요청 없음, 같은 결과에 안내 한 줄
+			sent.length = 0;
+			expect((await scan()).json).toEqual([{ decision: 'block', reason: `${first}\n(scanned just now, reusing the results)` }]);
+			await age(2 * 60_000);
+			expect((await scan()).json[0]!.reason).toContain('(scanned 2 min ago, reusing the results)');
+			expect(sent).toEqual([]);
+
+			// 쿨다운이 지남, 시각이 미래: 다시 검사(시각을 갱신한다)
+			for (const ms of [SCAN_COOLDOWN_MS, -1000]) {
+				await age(ms);
+				sent.length = 0;
+				expect((await scan()).json).toEqual([{ decision: 'block', reason: first }]);
+				expect(sent.flat()).toHaveLength(2);
+			}
+			expect((await readCacheFile(cache))?.scannedAt).toBe(NOW);
+
+			// lock에 새 항목: 쿨다운 안이어도 다시 검사
+			sent.length = 0;
+			await writeLock({ lodash: '4.17.20', a: '1.0.0', b: '2.0.0' });
+			await scan();
+			expect(sent.flat()).toHaveLength(3);
+		});
+
+		it('쿨다운으로 보인 캐시에 문제가 없으면 없다고 안내와 함께 낸다', async () => {
+			await writeLock({ a: '1.0.0' });
+			await scan();
+			expect((await scan()).json).toEqual([{ decision: 'block', reason: '✅ vulnwatch: no issues found\n(scanned just now, reusing the results)' }]);
 		});
 
 		it('문제가 없으면 없다고, lock이 없으면 없다고, 깨졌으면 건너뜀을 낸다', async () => {

@@ -45,6 +45,14 @@ export const warnOnce = (env: HookContext['env'], verdict: Finding['verdict']): 
 // 마지막 전체 검사가 이 시간 안이고 lock의 모든 항목을 이미 검사했으면 SessionStart는 서버에 묻지 않는다(큰 lock·잦은 세션의 요청을 줄인다).
 // 새 취약점은 시간이 지나며 생기므로 이 시간이 지나면 다시 전체를 검사한다
 export const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+// /vulnwatch:scan을 연달아 입력해도 이 시간 안이면 캐시 결과를 다시 보인다(서버에 묻지 않는다)
+export const SCAN_COOLDOWN_MS = 5 * 60 * 1000;
+
+// 마지막 전체 검사가 withinMs 안이고(시각이 미래면 아님) lock의 모든 항목을 이미 검사했는가
+const scannedRecently = (cache: Cache, lockPackages: PackageRef[], now: number, withinMs: number): boolean => {
+	const age = now - cache.scannedAt;
+	return age >= 0 && age < withinMs && lockPackages.every((p) => cache.checked.has(refKey(p)));
+};
 
 // SessionStart: cwd의 lock 전체를 검사해 findings를 새로 쓴다(최근에 검사했고 lock이 그대로면 건너뛴다). 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
 // 건너뜀·로그인 안내만 낸다(연동 직후 UserPromptSubmit이 대신 부를 때도 같다)
@@ -57,8 +65,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 	}
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = (await loadCache(path)) ?? emptyCache();
-	const age = ctx.now() - cache.scannedAt;
-	if (age >= 0 && age < SCAN_INTERVAL_MS && lock.packages.every((p) => cache.checked.has(refKey(p)))) return;
+	if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_INTERVAL_MS)) return;
 	const findings = await checkOrNotify(lock.packages, ctx);
 	if (findings === null) return;
 
@@ -127,11 +134,18 @@ function pluginCommand(prompt: string): PluginCommand | null {
 }
 
 // /vulnwatch:scan: cwd의 lock 전체를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 막은 프롬프트의 이유로 낸다(once 설정과 상관없이).
-// 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
+// 5분 안에 검사했고 lock이 그대로면 서버에 묻지 않고 캐시 결과를 낸다. 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
 async function scanCommand(server: Server, dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
 	if (lock.status === 'missing') return ctx.out(commandOutput(['vulnwatch: no lock file in this folder']));
 	if (lock.status === 'unreadable') return ctx.out(commandOutput([SKIPPED_MESSAGE]));
+	const path = await cachePath(dir, ctx.env, ctx.home);
+	const cache = (await loadCache(path)) ?? emptyCache();
+	if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_COOLDOWN_MS)) {
+		const minutes = Math.floor((ctx.now() - cache.scannedAt) / 60_000);
+		const note = `(scanned ${minutes < 1 ? 'just now' : `${minutes} min ago`}, reusing the results)`;
+		return ctx.out(commandOutput([scanSummary(cache.findings), note]));
+	}
 	const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
 	if (result.status === 'login') {
 		const started = await server.link.start().catch(() => null);
@@ -139,16 +153,18 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	}
 	if (result.status === 'skipped') return ctx.out(commandOutput([SKIPPED_MESSAGE]));
 
-	const path = await cachePath(dir, ctx.env, ctx.home);
-	const cache = (await loadCache(path)) ?? emptyCache();
 	await syncToLock(cache, dir, lock.packages);
 	cache.findings = [];
 	addFindings(cache, result.findings);
 	cache.scannedAt = ctx.now();
 	await saveCache(path, cache);
-	const shown = sortFindings(cache.findings);
-	// findingsMessage의 맨 앞 줄바꿈은 훅 이름 뒤에 붙는 systemMessage용이라 뺀다
-	ctx.out(commandOutput([shown.length > 0 ? findingsMessage(shown).replace(/^\n/, '') : '✅ vulnwatch: no issues found']));
+	ctx.out(commandOutput([scanSummary(cache.findings)]));
+}
+
+// 명령 출력용 결과(악성 먼저). findingsMessage의 맨 앞 줄바꿈은 훅 이름 뒤에 붙는 systemMessage용이라 뺀다
+function scanSummary(findings: Finding[]): string {
+	const shown = sortFindings(validFindings(findings));
+	return shown.length > 0 ? findingsMessage(shown).replace(/^\n/, '') : '✅ vulnwatch: no issues found';
 }
 
 // 악성 먼저(같은 판정끼리는 서버 순서)
