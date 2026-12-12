@@ -64,7 +64,7 @@ describe('scan', () => {
 		expect(await run(project)).toEqual({ code: 0, lines: [SKIPPED_MESSAGE] });
 	});
 
-	it('npm·pnpm·yarn(classic, berry)·bun 샘플의 출력과 보낸 이름·버전이 같다 (T134)', async () => {
+	it('npm·pnpm 샘플의 출력과 보낸 이름·버전이 같다 (T134)', async () => {
 		respond = vulnerableLodash;
 		const results: { lines: string[]; sent: string[] }[] = [];
 		for (const [name, lock] of Object.entries(PROJECTS)) {

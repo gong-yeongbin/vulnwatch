@@ -224,7 +224,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		expect(sent).toEqual([]);
 	});
 
-	it.each(['pnpm', 'yarn-classic', 'yarn-berry', 'bun'] as const)('%s 프로젝트에서 lock이 바뀌면 그 매니저의 lock을 본다 (작업 89a)', async (name) => {
+	it.each(['pnpm'] as const)('%s 프로젝트에서 lock이 바뀌면 그 매니저의 lock을 본다 (작업 89a)', async (name) => {
 		const dir = join(project, name);
 		await mkdir(dir);
 		await cp(fixturePath('projects', name, `${PROJECTS[name]}.txt`), join(dir, PROJECTS[name]));

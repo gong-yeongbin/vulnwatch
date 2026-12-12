@@ -25,11 +25,11 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		}
 	});
 
-	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), FileChanged는 package.json과 읽을 수 있는 lock 4종', () => {
+	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), FileChanged는 package.json과 읽을 수 있는 lock 2종', () => {
 		const matcher = (event: string) => hooks[event]![0]!.matcher;
 		expect(hooks.UserPromptSubmit![0]!.matcher).toBeUndefined();
 		expect(['startup', 'resume', 'clear', 'compact', 'fork'].filter((s) => matches(matcher('SessionStart'), s))).toEqual(['startup', 'resume']);
-		expect(matcher('FileChanged').split('|')).toEqual(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']);
+		expect(matcher('FileChanged').split('|')).toEqual(['package.json', 'package-lock.json', 'pnpm-lock.yaml']);
 	});
 
 	it('marketplace는 ./apps/plugin을 가리키고 entry 이름이 plugin.json name과 같다', () => {

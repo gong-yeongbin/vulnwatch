@@ -53,7 +53,7 @@ Claude Code 안에서 입력한다.
 - **Vulnerable**(노랑): 알려진 취약점이 있는 버전이다. `fixed in` 뒤의 버전 이상으로 올린다.
 - 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다 나온다.
 
-지원하는 lock 파일: `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`.
+지원하는 lock 파일: `package-lock.json`, `pnpm-lock.yaml`.
 Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그 폴더에서 Claude Code를 연다.
 
 ## 설정

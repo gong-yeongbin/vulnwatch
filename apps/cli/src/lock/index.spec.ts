@@ -22,33 +22,28 @@ describe('detectLock (T129)', () => {
 	it.each([
 		['npm', 'npm', 'package-lock.json'],
 		['pnpm', 'pnpm', 'pnpm-lock.yaml'],
-		['yarn-classic', 'yarn', 'yarn.lock'],
-		['yarn-berry', 'yarn', 'yarn.lock'],
-		['bun', 'bun', 'bun.lock'],
 	] as const)('%s 샘플은 %s 파서(%s)를 고른다', async (project, manager, file) => {
 		await copyProject(project);
 		expect(await detectLock(dir)).toEqual({ manager, file });
 	});
 
-	it('lock이 없으면 null, bun.lockb만 있으면 bun.lockb를 고른다', async () => {
+	it('lock이 없거나 yarn·bun lock만 있으면 null', async () => {
 		expect(await detectLock(dir)).toBeNull();
-		await touch('bun.lockb');
-		expect(await detectLock(dir)).toEqual({ manager: 'bun', file: 'bun.lockb' });
+		for (const file of ['yarn.lock', 'bun.lock', 'bun.lockb']) await touch(file);
+		expect(await detectLock(dir)).toBeNull();
 	});
 
-	it('여럿이면 packageManager의 lock, 없거나 그 lock이 없으면 npm → pnpm → yarn → bun 순서', async () => {
-		await touch('bun.lock');
-		await touch('yarn.lock');
+	it('여럿이면 packageManager의 lock, 없거나 그 lock이 없으면 npm → pnpm 순서', async () => {
 		await touch('pnpm-lock.yaml');
-		expect((await detectLock(dir))?.file).toBe('pnpm-lock.yaml');
+		await touch('package-lock.json');
+		expect((await detectLock(dir))?.file).toBe('package-lock.json');
 
-		await touch('package.json', JSON.stringify({ packageManager: 'yarn@4.9.2' }));
-		expect((await detectLock(dir))?.file).toBe('yarn.lock');
-		await touch('package.json', JSON.stringify({ packageManager: 'bun@1.2.0' }));
-		expect((await detectLock(dir))?.file).toBe('bun.lock');
-		// 가리키는 매니저의 lock이 없으면 순서대로
-		await touch('package.json', JSON.stringify({ packageManager: 'npm@11.0.0' }));
+		await touch('package.json', JSON.stringify({ packageManager: 'pnpm@10.13.1' }));
 		expect((await detectLock(dir))?.file).toBe('pnpm-lock.yaml');
+		// 가리키는 매니저의 lock이 없으면 순서대로
+		await touch('package.json', JSON.stringify({ packageManager: 'yarn@4.9.2' }));
+		expect((await detectLock(dir))?.file).toBe('package-lock.json');
+		await rm(join(dir, 'package-lock.json'));
 		// 깨진 package.json·문자열이 아닌 값은 무시
 		await touch('package.json', '{');
 		expect((await detectLock(dir))?.file).toBe('pnpm-lock.yaml');
@@ -69,11 +64,6 @@ describe('readLockFile (T129)', () => {
 		expect(await readLockFile(dir)).toEqual({ status: 'unreadable', file: 'package-lock.json' });
 		await touch('package-lock.json', Buffer.alloc(MAX_LOCK_BYTES + 1, 0x20).toString());
 		expect(await readLockFile(dir)).toEqual({ status: 'unreadable', file: 'package-lock.json' });
-	});
-
-	it('bun.lockb(바이너리)는 지원하지 않아 unreadable', async () => {
-		await touch('bun.lockb', 'binary');
-		expect(await readLockFile(dir)).toEqual({ status: 'unreadable', file: 'bun.lockb' });
 	});
 
 	it('npm 샘플: 이름·버전을 중복 없이 낸다', async () => {

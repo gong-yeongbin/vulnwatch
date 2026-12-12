@@ -8,9 +8,6 @@ export const readFixture = (...parts: string[]) => readFileSync(fixturePath(...p
 export const PROJECTS = {
 	npm: 'package-lock.json',
 	pnpm: 'pnpm-lock.yaml',
-	'yarn-classic': 'yarn.lock',
-	'yarn-berry': 'yarn.lock',
-	bun: 'bun.lock',
 } as const;
 
 // package.json build 스크립트의 banner와 같다. 번들 안의 CommonJS 의존성(yaml)이 node 내장 모듈을 require할 수 있게 한다

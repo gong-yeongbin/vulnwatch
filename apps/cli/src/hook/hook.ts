@@ -19,8 +19,8 @@ export type HookTarget =
 	| { kind: 'package-json'; dir: string; file: string }
 	| { kind: 'lock'; dir: string };
 
-// FileChanged가 감시하는 lock(hooks.json matcher와 같게 유지). bun.lockb는 읽지 못해 감시하지 않는다
-const LOCK_NAMES = new Set(['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']);
+// FileChanged가 감시하는 lock(hooks.json matcher와 같게 유지)
+const LOCK_NAMES = new Set(['package-lock.json', 'pnpm-lock.yaml']);
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 

@@ -14,7 +14,7 @@ export const HELP = `사용법: vulnwatch <명령>
 
 명령:
   login          브라우저로 로그인한다(Device Flow). 토큰은 macOS 키체인, 없으면 ~/.config/vulnwatch/credentials.json(권한 600)
-  scan [폴더]    lock 파일(npm·pnpm·yarn·bun)의 패키지를 검사한다(기본: 현재 폴더)
+  scan [폴더]    lock 파일(npm·pnpm)의 패키지를 검사한다(기본: 현재 폴더)
   status         로그인 여부·계정·토큰 만료 시각을 본다
   hook <이벤트>  Claude Code 훅이 부른다(${HOOK_EVENTS.join('|')}). 훅 입력 JSON을 stdin으로 받는다
 

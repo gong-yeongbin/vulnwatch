@@ -15,7 +15,7 @@ const skip = (out: Output['out'], result: TokenResult) => {
 	return 0;
 };
 
-// 폴더의 lock(npm·pnpm·yarn·bun, lock/index.ts가 고른다)을 읽어 서버에 검사를 맡기고 결과를 한 줄씩 낸다.
+// 폴더의 lock(npm·pnpm, lock/index.ts가 고른다)을 읽어 서버에 검사를 맡기고 결과를 한 줄씩 낸다.
 // 문제가 없으면 아무것도 내지 않는다. 읽지 못하거나 서버가 응답하지 않으면 건너뛴다는 한 줄만 낸다(종료 코드는 언제나 0).
 // 토큰은 만료 직전이면 미리 재발급하고(Session), 401이면 재발급 후 한 번만 다시 보낸다. 그래도 401이면 로그인 안내
 export async function scan(dir: string, serverUrl: string, { out }: Output, auth: Auth, timeoutMs?: number): Promise<number> {

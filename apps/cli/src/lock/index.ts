@@ -2,30 +2,20 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readLimited, safeJsonParse } from '../io/safe-read';
 import type { PackageRef } from '../name';
-import { parseBunLock } from './bun';
 import { type LockResult, parseNpmLock } from './npm';
 import { parsePnpmLock } from './pnpm';
-import { parseYarnLock } from './yarn';
 
-export type Manager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+export type Manager = 'npm' | 'pnpm';
 
 // 폴더에 lock이 여럿이면 package.json의 packageManager가 가리키는 매니저의 것을, 없으면 이 순서로 처음 찾은 것을 쓴다.
-// bun.lockb(바이너리)는 지원하지 않는다. 그것만 있으면 찾기는 하되 "읽지 못함"으로 통과한다
 const LOCK_FILES: { manager: Manager; file: string }[] = [
 	{ manager: 'npm', file: 'package-lock.json' },
 	{ manager: 'pnpm', file: 'pnpm-lock.yaml' },
-	{ manager: 'yarn', file: 'yarn.lock' },
-	{ manager: 'bun', file: 'bun.lock' },
-	{ manager: 'bun', file: 'bun.lockb' },
 ];
 
-const unsupported = (): LockResult => ({ ok: false });
 const PARSERS: Record<string, (text: string) => LockResult> = {
 	'package-lock.json': parseNpmLock,
 	'pnpm-lock.yaml': parsePnpmLock,
-	'yarn.lock': parseYarnLock,
-	'bun.lock': parseBunLock,
-	'bun.lockb': unsupported,
 };
 
 export type DetectedLock = { manager: Manager; file: string };

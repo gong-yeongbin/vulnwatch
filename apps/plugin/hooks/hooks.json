@@ -13,7 +13,7 @@
 		],
 		"FileChanged": [
 			{
-				"matcher": "package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock",
+				"matcher": "package.json|package-lock.json|pnpm-lock.yaml",
 				"hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js\" hook file-changed", "timeout": 10 }]
 			}
 		]

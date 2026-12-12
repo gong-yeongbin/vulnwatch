@@ -27,7 +27,8 @@ describe('vulnwatch hook 입력과 대상 (T155)', () => {
 
 	it.each([
 		{ file_path: '/x/README.md', event: 'change' },
-		{ file_path: '/x/bun.lockb', event: 'change' },
+		{ file_path: '/x/yarn.lock', event: 'change' },
+		{ file_path: '/x/bun.lock', event: 'change' },
 		{ file_path: 'package.json', event: 'change' },
 		{ file_path: '/x/package.json', event: 'unlink' },
 		{ file_path: '/x/pnpm-lock.yaml', event: 'unlink' },
@@ -45,7 +46,7 @@ describe('vulnwatch hook 입력과 대상 (T155)', () => {
 				['file-changed', { kind: 'package-json', dir: '/x/pkg', file: '/x/pkg/package.json' }],
 			]);
 		}
-		for (const name of ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock']) {
+		for (const name of ['package-lock.json', 'pnpm-lock.yaml']) {
 			expect((await hook('file-changed', input({ file_path: `/x/pkg/${name}`, event: 'change' }))).handled).toEqual([['file-changed', { kind: 'lock', dir: '/x/pkg' }]]);
 		}
 	});

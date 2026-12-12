@@ -7,8 +7,8 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 ## 명령
 
 - `vulnwatch scan [폴더]`: 폴더(기본 현재 폴더)의 lock에서 이름·버전만 뽑아 서버에 검사를 맡긴다.
-  lock은 `package-lock.json`(v1·v2·v3), `pnpm-lock.yaml`(v6·v7·v9), `yarn.lock`(classic·berry), `bun.lock`이다(`src/lock/`). 바이너리 `bun.lockb`는 지원하지 않아 읽지 못함으로 건너뛴다.
-  lock이 여럿이면 package.json `packageManager`가 가리키는 매니저의 것, 없으면 npm → pnpm → yarn → bun 순서로 고른다.
+  lock은 `package-lock.json`(v1·v2·v3), `pnpm-lock.yaml`(v6·v7·v9)이다(`src/lock/`). yarn·bun은 지원하지 않아 그 lock만 있는 폴더는 lock이 없는 것처럼 건너뛴다.
+  lock이 여럿이면 package.json `packageManager`가 가리키는 매니저의 것, 없으면 npm → pnpm 순서로 고른다.
   문제 있는 패키지만 한 줄씩 출력하고, lock이 없거나 읽지 못하거나 서버가 응답하지 않으면 건너뛴다는 한 줄을 낸다. 종료 코드는 0이다.
 - `vulnwatch login`: Device Flow로 로그인한다. 주소와 코드를 출력하고, 브라우저에서 Google 로그인 → 승인할 때까지 폴링한다(`slow_down`이면 간격 +5초).
   OAuth 요청은 User-Agent `vulnwatch-cli (<OS> <CPU>; Node <버전>)`를 보낸다. 서버 승인 화면의 기기 정보로 보이고, 호스트 이름·사용자 이름은 보내지 않는다(`src/auth/oauth.ts`).
@@ -30,7 +30,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
     입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`·`/vulnwatch:scan`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 프롬프트를 막아(`decision: block`) 모델 차례 없이 안내만 보인다.
     `/vulnwatch:scan`은 `cwd` lock 전체를 검사해 캐시 `findings`를 새로 쓰고(SessionStart와 같다) 결과 전부를 낸다(`once` 설정과 상관없이, 없으면 "✅ vulnwatch: no issues found"). 5분 안에 검사했고 lock의 모든 항목을 이미 검사했으면 서버에 묻지 않고 캐시 결과에 "(scanned N min ago, reusing the results)"를 붙여 낸다. 로그인 전이면 링크, lock이 없거나 서버 장애면 그 안내를 낸다.
   - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사해 캐시 `findings`를 새로 쓴다. 마지막 전체 검사(`scannedAt`)가 6시간 안이고 lock의 모든 항목을 이미 검사했으면 서버에 묻지 않는다(경고는 캐시에서 계속 보인다). 결과는 내지 않는다(첫 프롬프트가 보인다). lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
-  - FileChanged(matcher `package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock`): Claude Code가 연 폴더의 그 파일이 디스크에서 바뀌면(`change`·`add`, 지움은 무시) 불린다.
+  - FileChanged(matcher `package.json|package-lock.json|pnpm-lock.yaml`): Claude Code가 연 폴더의 그 파일이 디스크에서 바뀌면(`change`·`add`, 지움은 무시) 불린다.
     Claude의 도구, `!` 명령, 다른 터미널 어느 쪽이 바꿨든 같다. 바뀐 파일의 폴더 기준으로 `package.json`이면 그 이름@범위, lock이면 그 폴더에서 고른 lock에서 지난번과 달라진 항목만 검사하고, 캐시를 지금 lock 기준으로 맞춘다(lock에서 빠진 항목은 검사 기록·결과에서 지워 더 보이지 않고, 다시 설치하면 다시 검사한다).
     FileChanged 출력은 화면에 보이지 않아(직접 확인) 결과는 출력하지 않고 캐시 `findings`에 더한다. 프롬프트마다 UserPromptSubmit이 알린다. 쓰기마다 불리지만 바뀐 항목만 보내 두 번째부터는 요청이 없다.
     훅 설정은 세션을 시작할 때 읽혀 플러그인 설치·갱신 뒤 새 세션부터 감시한다.
@@ -52,7 +52,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 
 - 서버로는 패키지 이름·버전만 보낸다(경로·파일 내용 금지). 프로젝트 식별은 `src/project-id.ts`의 해시만 쓰고 서버로 보내지 않는다(훅 캐시 파일 이름에만).
 - 파싱 중 아무것도 실행하지 않는다. lock은 50MB 이하만 읽고, JSON·YAML의 `__proto__`·`constructor`·`prototype` 키는 버린다.
-  YAML(`pnpm-lock.yaml`, yarn berry)은 `yaml` 패키지를 failsafe 스키마(값은 모두 문자열, 태그 실행 없음)·별칭 100개 제한으로 읽는다(`src/io/safe-read.ts`).
+  YAML(`pnpm-lock.yaml`)은 `yaml` 패키지를 failsafe 스키마(값은 모두 문자열, 태그 실행 없음)·별칭 100개 제한으로 읽는다(`src/io/safe-read.ts`).
 - `yaml`은 CommonJS라 번들 banner의 `createRequire`가 필요하다(build 스크립트, `test/fixtures/index.ts`의 `BUNDLE_BANNER`와 같게 유지).
 - 이름 규칙(`src/name.ts`)은 서버 `apps/server/src/common/npm/npm-name.ts`와 같아야 한다. 한쪽을 바꾸면 다른 쪽도 바꾼다.
 - 서버 요청은 5초 제한, 200개씩. 실패하면 검사를 건너뛴다(fail-open).

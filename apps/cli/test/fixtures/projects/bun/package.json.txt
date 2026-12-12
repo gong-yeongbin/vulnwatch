@@ -1,1 +1,0 @@
-{"name":"sample-app","version":"1.0.0","private":true,"dependencies":{"@types/node":"20.11.0","express":"4.21.2","lodash":"4.17.20","lodash-alias":"npm:lodash@4.17.21","react":"18.2.0","use-sync-external-store":"1.2.0"}}
