@@ -8,10 +8,14 @@ const isControl = (char: string) => {
 };
 export const clean = (value: string) => [...value].filter((char) => !isControl(char)).join('');
 
+// 경유하는 직접 의존 이름. 둘까지 보이고 나머지는 개수로
+export const viaText = (via: string[]): string => `${via.slice(0, 2).join(', ')}${via.length > 2 ? ` +${via.length - 2}` : ''}`;
+
 export function formatFinding(finding: Finding): string {
 	const parts = [finding.verdict, `${finding.package}@${finding.version ?? '?'}`];
 	if (finding.id) parts.push(finding.id);
 	if (finding.severity) parts.push(finding.severity);
 	if (finding.fixed) parts.push(`fixed=${finding.fixed}`);
+	if (finding.via?.length) parts.push(`via=${viaText(finding.via)}`);
 	return clean(parts.join(' '));
 }

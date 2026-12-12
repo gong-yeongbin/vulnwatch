@@ -1,4 +1,4 @@
-import type { PackageRef } from '../name';
+import { isValidNpmName, type PackageRef } from '../name';
 
 export const DEFAULT_SERVER_URL = 'https://vulnwatch.example.invalid';
 // 요청 하나를 기다리는 시간. 넘으면 검사를 건너뛴다(fail-open)
@@ -14,6 +14,8 @@ export type Finding = {
 	id: string | null;
 	severity: string | null;
 	fixed: string | null;
+	// 이 패키지를 끌고 오는 직접 의존 이름. 서버 응답에는 없고 클라이언트가 lock에서 계산해 로컬 캐시·화면에만 쓴다
+	via?: string[];
 };
 
 // unauthorized: 401(토큰 만료·폐기). 호출한 쪽이 재발급 뒤 한 번 다시 시도한다
@@ -55,13 +57,14 @@ export async function checkPackages(packages: PackageRef[], serverUrl: string, a
 const VERDICTS = new Set(['malicious', 'vulnerable']);
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-// 서버 응답 { results: [...] }(캐시 pending도 같은 형식으로 읽는다). 하나라도 형식이 틀리면 null
+// 서버 응답 { results: [...] }(캐시 findings도 같은 형식으로 읽는다. via는 캐시에만 있다). 하나라도 형식이 틀리면 null
 export function toFindings(body: unknown): Finding[] | null {
 	const results = (body as { results?: unknown } | null)?.results;
 	if (!Array.isArray(results)) return null;
 	const findings: Finding[] = [];
 	for (const item of results as Record<string, unknown>[]) {
 		if (typeof item !== 'object' || item === null || !VERDICTS.has(item.verdict as string) || typeof item.package !== 'string') return null;
+		const via = Array.isArray(item.via) ? item.via.filter((name): name is string => typeof name === 'string' && isValidNpmName(name)) : [];
 		findings.push({
 			verdict: item.verdict as Finding['verdict'],
 			package: item.package,
@@ -69,6 +72,7 @@ export function toFindings(body: unknown): Finding[] | null {
 			id: stringOrNull(item.id),
 			severity: stringOrNull(item.severity),
 			fixed: stringOrNull(item.fixed),
+			...(via.length > 0 && { via }),
 		});
 	}
 	return findings;

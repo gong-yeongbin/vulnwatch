@@ -11,7 +11,12 @@ export function splitSpec(spec: string): { name: string; version: string } | nul
 	return at > 0 ? { name: spec.slice(0, at), version: spec.slice(at + 1) } : null;
 }
 
+// 이름 규칙에 맞고 registry 버전이면 "이름@버전", 아니면 null
+export function registryKey(name: string, version: string): string | null {
+	return isValidNpmName(name) && SEMVER.test(version) ? `${name}@${version}` : null;
+}
+
 // 이름 규칙에 맞고 registry 버전일 때만 넣는다
 export function pushRegistry(result: Required<PackageRef>[], name: string, version: string): void {
-	if (isValidNpmName(name) && SEMVER.test(version)) result.push({ name, version });
+	if (registryKey(name, version) !== null) result.push({ name, version });
 }

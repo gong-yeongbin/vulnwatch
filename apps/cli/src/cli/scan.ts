@@ -1,6 +1,7 @@
 import { checkPackages } from '../api/client';
 import type { TokenResult } from '../auth/session';
 import { readLockFile } from '../lock';
+import { withVia } from '../lock/graph';
 import { formatFinding } from './output';
 
 export const SKIPPED_MESSAGE = '검사를 건너뛰었습니다';
@@ -38,6 +39,6 @@ export async function scan(dir: string, serverUrl: string, { out }: Output, auth
 		out(SKIPPED_MESSAGE);
 		return 0;
 	}
-	for (const finding of result.findings) out(formatFinding(finding));
+	for (const finding of withVia(result.findings, lock.via)) out(formatFinding(finding));
 	return 0;
 }

@@ -1,6 +1,7 @@
 import { type Cache, cachePath, emptyCache, loadCache, saveCache } from '../cache';
 import { readLimited } from '../io/safe-read';
 import { readLockFile, refKey } from '../lock';
+import { type Via, withVia } from '../lock/graph';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
 import { checkOrNotify, type HookContext } from './check';
@@ -26,19 +27,20 @@ export async function lockChanged(dir: string, ctx: HookContext): Promise<void> 
 		ctx.out(skippedOutput());
 		return;
 	}
-	await checkChanged(dir, lock.packages, ctx, (cache) => syncToLock(cache, dir, lock.packages));
+	await checkChanged(dir, lock.packages, ctx, (cache) => syncToLock(cache, dir, lock.packages), lock.via);
 }
 
 // 캐시가 없으면(첫 실행) 전부 보낸다. 서버가 정상 응답했을 때만 (a)에 보낸 항목을 더하고 결과를 findings에 더한다.
 // 출력은 하지 않는다(FileChanged 출력은 화면에 보이지 않아 프롬프트마다 UserPromptSubmit이 findings를 보인다).
 // sync가 있으면 (a)에 더하는 대신 sync로 맞춘다(보낼 것이 없어도 맞춘다. 서버 응답과 상관없는 정리라서다)
-async function checkChanged(dir: string, packages: PackageRef[], ctx: HookContext, sync?: (cache: Cache) => Promise<void>): Promise<void> {
+async function checkChanged(dir: string, packages: PackageRef[], ctx: HookContext, sync?: (cache: Cache) => Promise<void>, via?: Via): Promise<void> {
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = (await loadCache(path)) ?? emptyCache();
 	const changed = packages.filter((p) => !cache.checked.has(refKey(p)));
 	if (changed.length === 0) {
 		if (sync) {
 			await sync(cache);
+			if (via) cache.findings = withVia(cache.findings, via);
 			await saveCache(path, cache);
 		}
 		return;
@@ -48,6 +50,6 @@ async function checkChanged(dir: string, packages: PackageRef[], ctx: HookContex
 
 	if (sync) await sync(cache);
 	else for (const p of changed) cache.checked.add(refKey(p));
-	addFindings(cache, findings);
+	addFindings(cache, findings, via);
 	await saveCache(path, cache);
 }

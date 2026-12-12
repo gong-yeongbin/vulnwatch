@@ -2,7 +2,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { readFixture } from '../../test/fixtures';
 import { parseNpmLock } from '../lock/npm';
 import { setupServer } from 'msw/node';
-import { CHUNK_SIZE, checkPackages, DEFAULT_SERVER_URL, type Finding, resolveServerUrl } from './client';
+import { CHUNK_SIZE, checkPackages, DEFAULT_SERVER_URL, type Finding, resolveServerUrl, toFindings } from './client';
 
 const SERVER = 'https://vulnwatch.example.test';
 const TOKEN = 'access-token';
@@ -118,5 +118,14 @@ describe('resolveServerUrl', () => {
 		// 오류 메시지에 주소 원문(자격 증명이 들어 있을 수 있다)을 넣지 않는다
 		expect(() => resolveServerUrl({ VULNWATCH_URL: 'http://user:secret@vulnwatch.example' })).not.toThrow('secret');
 		expect(() => resolveServerUrl({ VULNWATCH_URL: 'file:///etc/passwd' })).toThrow('https');
+	});
+});
+
+describe('toFindings via', () => {
+	const item = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: null, severity: null, fixed: null };
+
+	it('via는 이름 규칙에 맞는 문자열만 받고, 없거나 비면 필드를 두지 않는다 (캐시 파일 읽기)', () => {
+		expect(toFindings({ results: [{ ...item, via: ['a', 'Bad Name', 3, '@s/b'] }] })).toEqual([{ ...item, via: ['a', '@s/b'] }]);
+		for (const via of [undefined, [], ['Bad Name'], 'a', null]) expect(toFindings({ results: [{ ...item, via }] })).toEqual([item]);
 	});
 });

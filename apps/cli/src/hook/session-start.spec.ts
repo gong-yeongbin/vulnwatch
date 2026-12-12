@@ -139,6 +139,39 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect(sent.flat()).toHaveLength(3);
 	});
 
+	// a(직접 의존) → lodash(간접 의존). b도 lodash를 쓰되 package.json에 없는 간접 의존이다
+	const viaLock = (direct: string[]) =>
+		JSON.stringify({
+			lockfileVersion: 3,
+			packages: {
+				'': { dependencies: Object.fromEntries(direct.map((name) => [name, '1.0.0'])) },
+				'node_modules/a': { version: '1.0.0', dependencies: { lodash: '4.17.20' } },
+				'node_modules/b': { version: '1.0.0', dependencies: { lodash: '4.17.20' } },
+				'node_modules/lodash': { version: '4.17.20' },
+			},
+		});
+
+	it('간접 의존의 결과에는 경유하는 직접 의존(via)을 달아 캐시에 쓰고, 프롬프트가 보인다. lock이 바뀌면 FileChanged가 via를 고친다', async () => {
+		await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
+		await start();
+		expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
+		const [message] = (await prompt()).json;
+		expect(message!.systemMessage).toContain('fixed in 4.17.21 · via a');
+		expect(message!.hookSpecificOutput?.additionalContext).toBe(`${LINE_1} via=a`);
+
+		// 직접 의존이 바뀌면(b도 직접 의존) 새로 검사하지 않아도 via를 고친다
+		sent.length = 0;
+		await writeFile(join(project, 'package-lock.json'), viaLock(['a', 'b']));
+		await runHookCommand('file-changed', { cwd: project, file_path: join(project, 'package-lock.json'), event: 'change' }, { home: join(root, 'home'), cache });
+		expect(sent).toEqual([]);
+		expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a', 'b'] }]);
+
+		// lodash를 직접 의존으로 쓰면 via가 없다
+		await writeFile(join(project, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { lodash: '4.17.20' } }, 'node_modules/lodash': { version: '4.17.20' } } }));
+		await runHookCommand('file-changed', { cwd: project, file_path: join(project, 'package-lock.json'), event: 'change' }, { home: join(root, 'home'), cache });
+		expect((await readCacheFile(cache))?.findings).toEqual([vuln('GHSA-35jh-r3h4-6jhm')]);
+	});
+
 	it('서버 장애면 건너뜀 한 줄이고 캐시를 만들지 않는다', async () => {
 		server.use(http.post(`${SERVER}/api/check`, () => new HttpResponse(null, { status: 500 })));
 		expect((await start()).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
@@ -178,6 +211,13 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect(sent.flat()).toHaveLength(2);
 			expect(await shown()).toEqual([LINE_1]);
 			expect((await scan(undefined, '  /vulnwatch:scan 아무거나')).json[0]!.decision).toBe('block');
+		});
+
+		it('결과에 경유하는 직접 의존(via)을 달아 낸다', async () => {
+			await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
+			const { json } = await scan();
+			expect(json[0]!.reason).toContain('fixed in 4.17.21 · via a');
+			expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
 		});
 
 		it('5분 안에 검사했고 lock이 그대로면 서버에 묻지 않고 캐시 결과를 보인다. 지났거나 lock에 새 항목이 있으면 다시 검사한다', async () => {

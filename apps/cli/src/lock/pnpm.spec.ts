@@ -1,5 +1,6 @@
 import * as childProcess from 'node:child_process';
 import { readFixture } from '../../test/fixtures';
+import { viaOf } from './graph';
 import { parsePnpmLock } from './pnpm';
 
 // 파서가 아무것도 실행하지 않는지 본다
@@ -60,5 +61,99 @@ describe('parsePnpmLock', () => {
 		const proto = ["lockfileVersion: '9.0'", 'packages:', '  __proto__:', '    polluted: yes', '  a@1.0.0: {}'].join('\n');
 		expect(keys(proto)).toEqual(['a@1.0.0']);
 		expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+	});
+});
+
+describe('parsePnpmLock 의존 그래프', () => {
+	const viaOfText = (text: string) => {
+		const result = parsePnpmLock(text);
+		if (!result.ok || !result.graph) throw new Error('그래프 없음');
+		return viaOf(result.graph);
+	};
+
+	it('실제 pnpm lock(v9): 직접 의존(별칭은 package.json 이름)과 간접 의존의 경유 직접 의존', () => {
+		const result = parsePnpmLock(readFixture('projects', 'pnpm', 'pnpm-lock.yaml.txt'));
+		if (!result.ok || !result.graph) throw new Error('그래프 없음');
+		expect([...result.graph.roots.values()].map((r) => `${r.label}>${r.key}`)).toEqual(
+			expect.arrayContaining(['express>express@4.21.2', 'lodash-alias>lodash@4.17.21', 'use-sync-external-store>use-sync-external-store@1.2.0']),
+		);
+		const via = viaOf(result.graph);
+		expect(via.get('ms@2.0.0')).toEqual(['express']);
+		expect(via.has('lodash@4.17.20')).toBe(false);
+		expect(via.has('express@4.21.2')).toBe(false);
+	});
+
+	it('워크스페이스: importers마다 직접 의존이고 link:는 따라가지 않는다. 피어 접미사·별칭·v6 키도 읽는다', () => {
+		const text = [
+			"lockfileVersion: '9.0'",
+			'packages: {}',
+			'importers:',
+			'  .:',
+			'    devDependencies:',
+			'      tool:',
+			'        specifier: 1.0.0',
+			'        version: 1.0.0',
+			'  apps/web:',
+			'    dependencies:',
+			'      app-lib:',
+			'        specifier: 2.0.0',
+			'        version: 2.0.0(react@18.2.0)',
+			'      shared:',
+			'        specifier: workspace:*',
+			'        version: link:../shared',
+			'      alias:',
+			'        specifier: npm:real@3.0.0',
+			'        version: real@3.0.0',
+			'snapshots:',
+			'  tool@1.0.0:',
+			'    dependencies:',
+			'      deep: 1.0.0',
+			'  app-lib@2.0.0(react@18.2.0):',
+			'    dependencies:',
+			'      deep: 1.0.0',
+			'      react: 18.2.0',
+			'    optionalDependencies:',
+			'      opt: 1.0.0',
+			'  real@3.0.0:',
+			'    dependencies:',
+			'      bad: file:../bad',
+			'      other: npm-alias@4.0.0',
+		].join('\n');
+		const via = viaOfText(text);
+		expect(via.get('deep@1.0.0')).toEqual(['app-lib', 'tool']);
+		expect(via.get('react@18.2.0')).toEqual(['app-lib']);
+		expect(via.get('opt@1.0.0')).toEqual(['app-lib']);
+		expect(via.get('npm-alias@4.0.0')).toEqual(['alias']);
+		expect([...via.keys()].some((key) => key.includes('shared') || key.includes('bad'))).toBe(false);
+	});
+
+	it('v6: importers 없이 맨 위의 직접 의존과 packages의 dependencies("/이름@버전")', () => {
+		const text = [
+			"lockfileVersion: '6.0'",
+			'dependencies:',
+			'  a:',
+			'    specifier: ^1.0.0',
+			'    version: 1.0.0',
+			'packages:',
+			'  /a@1.0.0:',
+			'    resolution: {integrity: x}',
+			'    dependencies:',
+			'      b: /b@2.0.0',
+			'      c: 3.0.0',
+			'  /b@2.0.0:',
+			'    resolution: {integrity: x}',
+		].join('\n');
+		expect(viaOfText(text)).toEqual(
+			new Map([
+				['b@2.0.0', ['a']],
+				['c@3.0.0', ['a']],
+			]),
+		);
+	});
+
+	it('형식이 이상한 항목(문자열이 아닌 값·객체가 아닌 노드)은 건너뛴다', () => {
+		const text = ["lockfileVersion: '9.0'", 'packages: {}', 'importers:', '  .: nope', '  apps/x:', '    dependencies:', '      a: 1.0.0', '      b:', '        specifier: 1', 'snapshots:', '  a@1.0.0: nope', '  b@1.0.0:', '    dependencies: nope'].join('\n');
+		expect(viaOfText(text)).toEqual(new Map());
+		expect(viaOfText("lockfileVersion: '9.0'\npackages: {}\nimporters: {}\n")).toEqual(new Map());
 	});
 });

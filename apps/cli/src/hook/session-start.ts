@@ -3,6 +3,7 @@ import { type Cache, cachePath, emptyCache, loadCache, saveCache } from '../cach
 import type { Finding } from '../api/client';
 import { readLimited } from '../io/safe-read';
 import { readLockFile, refKey } from '../lock';
+import { type Via, withVia } from '../lock/graph';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
 import { checkOrNotify, checkWithin, type HookContext } from './check';
@@ -26,9 +27,10 @@ export async function syncToLock(cache: Cache, dir: string, lockPackages: Packag
 	pruneShown(cache);
 }
 
-// 결과를 더한다. 서버 응답처럼 이름 규칙에 어긋난 항목·중복은 버린다
-export function addFindings(cache: Cache, findings: Finding[]): void {
+// 결과를 더한다. 서버 응답처럼 이름 규칙에 어긋난 항목·중복은 버린다. via가 있으면 모든 결과의 경유 직접 의존을 지금 lock 기준으로 다시 단다
+export function addFindings(cache: Cache, findings: Finding[], via?: Via): void {
 	cache.findings = validFindings([...cache.findings, ...findings]);
+	if (via) cache.findings = withVia(cache.findings, via);
 	pruneShown(cache);
 }
 
@@ -72,7 +74,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 	// 서버가 정상 응답했을 때만 캐시를 고친다
 	await syncToLock(cache, dir, lock.packages);
 	cache.findings = [];
-	addFindings(cache, findings);
+	addFindings(cache, findings, lock.via);
 	cache.scannedAt = ctx.now();
 	await saveCache(path, cache);
 }
@@ -155,7 +157,7 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 
 	await syncToLock(cache, dir, lock.packages);
 	cache.findings = [];
-	addFindings(cache, result.findings);
+	addFindings(cache, result.findings, lock.via);
 	cache.scannedAt = ctx.now();
 	await saveCache(path, cache);
 	ctx.out(commandOutput([scanSummary(cache.findings)]));

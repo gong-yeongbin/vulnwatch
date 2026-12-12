@@ -1,6 +1,6 @@
 import type { Finding } from '../api/client';
 import type { Started } from '../auth/link';
-import { clean, formatFinding } from '../cli/output';
+import { clean, formatFinding, viaText } from '../cli/output';
 import { SKIPPED_MESSAGE } from '../cli/scan';
 import { isValidNpmName } from '../name';
 import type { HookEvent } from './hook';
@@ -41,9 +41,10 @@ export function findingsMessage(findings: Finding[]): string {
 	const lines = findings.map((f) => {
 		const [pkg, version, id, severity, fixed] = [f.package, f.version, f.id, f.severity, f.fixed].map((v) => (v === null ? null : clean(v)));
 		const name = `${pkg}@${version ?? 'all versions'}`;
-		if (f.verdict === 'malicious') return `  ${RED}🚨 Malicious ${name}${id ? ` (${id})` : ''}${RESET}`;
+		const via = f.via?.length ? ` · via ${clean(viaText(f.via))}` : '';
+		if (f.verdict === 'malicious') return `  ${RED}🚨 Malicious ${name}${id ? ` (${id})` : ''}${via}${RESET}`;
 		const detail = [id, severity].filter(Boolean).join(', ');
-		return `  ${YELLOW}🔸 Vulnerable ${name}${detail ? ` (${detail})` : ''} — ${fixed ? `fixed in ${fixed}` : 'no fix available'}${RESET}`;
+		return `  ${YELLOW}🔸 Vulnerable ${name}${detail ? ` (${detail})` : ''} — ${fixed ? `fixed in ${fixed}` : 'no fix available'}${via}${RESET}`;
 	});
 	// 머리줄은 판정별 개수(0건은 뺀다)
 	const malicious = findings.filter((f) => f.verdict === 'malicious').length;

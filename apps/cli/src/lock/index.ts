@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readLimited, safeJsonParse } from '../io/safe-read';
 import type { PackageRef } from '../name';
+import { viaOf, type Via } from './graph';
 import { type LockResult, parseNpmLock } from './npm';
 import { parsePnpmLock } from './pnpm';
 
@@ -42,14 +43,14 @@ async function packageManager(dir: string): Promise<string | null> {
 export const refKey = (ref: PackageRef): string => `${ref.name}@${ref.version ?? ''}`;
 
 // missing: lock 파일이 없다, unreadable: 있는데 읽지 못했다(깨짐·크기 초과·지원하지 않는 형식). file은 고른 lock 파일 이름
-export type LockRead = { status: 'ok'; file: string; packages: Required<PackageRef>[] } | { status: 'missing' } | { status: 'unreadable'; file: string };
+export type LockRead = { status: 'ok'; file: string; packages: Required<PackageRef>[]; via: Via } | { status: 'missing' } | { status: 'unreadable'; file: string };
 
-// 폴더의 lock을 골라 이름·버전을 뽑는다(중복 제거). 아무것도 실행하지 않는다
+// 폴더의 lock을 골라 이름·버전을 뽑는다(중복 제거). 의존 그래프를 읽을 수 있으면 via(경유하는 직접 의존)도 낸다. 아무것도 실행하지 않는다
 export async function readLockFile(dir: string): Promise<LockRead> {
 	const lock = await detectLock(dir);
 	if (lock === null) return { status: 'missing' };
 	const text = await readLimited(join(dir, lock.file));
 	const parsed = text === null ? null : PARSERS[lock.file]!(text);
 	if (!parsed?.ok) return { status: 'unreadable', file: lock.file };
-	return { status: 'ok', file: lock.file, packages: [...new Map(parsed.packages.map((p) => [refKey(p), p])).values()] };
+	return { status: 'ok', file: lock.file, packages: [...new Map(parsed.packages.map((p) => [refKey(p), p])).values()], via: parsed.graph ? viaOf(parsed.graph) : new Map() };
 }

@@ -9,6 +9,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 - `vulnwatch scan [폴더]`: 폴더(기본 현재 폴더)의 lock에서 이름·버전만 뽑아 서버에 검사를 맡긴다.
   lock은 `package-lock.json`(v1·v2·v3), `pnpm-lock.yaml`(v6·v7·v9)이다(`src/lock/`). yarn·bun은 지원하지 않아 그 lock만 있는 폴더는 lock이 없는 것처럼 건너뛴다.
   lock이 여럿이면 package.json `packageManager`가 가리키는 매니저의 것, 없으면 npm → pnpm 순서로 고른다.
+  lock의 의존 그래프(npm v2·v3, pnpm)도 읽어 간접 의존의 결과에 경유하는 직접 의존(`via`)을 단다. 직접 의존은 루트 package.json이 아니라 lock의 워크스페이스 정보(pnpm `importers`, npm의 루트·워크스페이스 폴더 항목)에서 읽고, 워크스페이스 링크는 따라가지 않는다(그 폴더가 따로 직접 의존을 가진다). 그래프를 읽을 수 없는 npm v1은 `via` 없이 낸다. `via`는 클라이언트에서만 계산하고 서버로는 보내지 않는다(`src/lock/graph.ts`). `scan` 줄에는 `via=이름`(둘까지, 나머지는 `+N`)으로 붙는다.
   문제 있는 패키지만 한 줄씩 출력하고, lock이 없거나 읽지 못하거나 서버가 응답하지 않으면 건너뛴다는 한 줄을 낸다. 종료 코드는 0이다.
 - `vulnwatch login`: Device Flow로 로그인한다. 주소와 코드를 출력하고, 브라우저에서 Google 로그인 → 승인할 때까지 폴링한다(`slow_down`이면 간격 +5초).
   OAuth 요청은 User-Agent `vulnwatch-cli (<OS> <CPU>; Node <버전>)`를 보낸다. 서버 승인 화면의 기기 정보로 보이고, 호스트 이름·사용자 이름은 보내지 않는다(`src/auth/oauth.ts`).
@@ -38,7 +39,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   - Claude(`hookSpecificOutput.additionalContext`)에는 정해진 필드의 결과 줄(`scan`과 같은 형식)을, 사용자(`systemMessage`)에는 같은 필드로 만든 경고를 보낸다.
     경고는 줄바꿈으로 시작해(Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄부터) 영어로 머리줄(판정별 개수, 0건은 뺀다. 예: "⚠️ vulnwatch: 2 malicious, 1 vulnerable") 뒤에 악성(빨강, "🚨 Malicious")·취약(노랑, "🔸 Vulnerable", "fixed in <버전>" 또는 "no fix available")을 한 줄씩 낸다(ANSI SGR, `systemMessage`가 평소 흐리게 보여서다). 건너뜀·로그인 안내(로그인 링크)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 줄만 낸다. 서버가 정상 응답했을 때만 결과를 고친다.
-  - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`, 지금 설치된 항목의 검사 결과(`findings`, 서버 응답과 같은 필드), 마지막 전체 검사 시각(`scannedAt`)만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
+  - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`, 지금 설치된 항목의 검사 결과(`findings`, 서버 응답과 같은 필드), 마지막 전체 검사 시각(`scannedAt`)만 담고 경로·원격 주소는 쓰지 않는다. `findings`의 `via`(경유하는 직접 의존 이름)만 서버 응답에 없는 로컬 값이며, 이전 형식의 캐시는 없는 대로 읽어 다음 검사 때 채운다. 지우면 다음 훅이 처음처럼 전부 검사한다.
 
 ## 환경 변수
 

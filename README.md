@@ -46,11 +46,12 @@ Claude Code 안에서 입력한다.
 ```
 ⚠️  vulnwatch: 1 malicious, 1 vulnerable
   🚨 Malicious flatmap-stream@0.0.1-security (MAL-2025-20690)
-  🔸 Vulnerable lodash@4.17.20 (GHSA-35jh-r3h4-6jhm, HIGH) — fixed in 4.17.21
+  🔸 Vulnerable lodash@4.17.20 (GHSA-35jh-r3h4-6jhm, HIGH) — fixed in 4.17.21 · via express
 ```
 
 - **Malicious**(빨강): 악성 패키지다. 바로 지우고 점검한다. 설치는 막지 않으므로 설치 스크립트가 이미 실행됐을 수 있다.
 - **Vulnerable**(노랑): 알려진 취약점이 있는 버전이다. `fixed in` 뒤의 버전 이상으로 올린다.
+- `via`: 직접 설치하지 않은 패키지(간접 의존)는 그것을 끌고 오는 직접 의존의 이름을 보인다(둘까지, 나머지는 `+N`). 그 직접 의존을 올리면 고쳐지는 경우가 많다. 직접 의존이면 나오지 않는다.
 - 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다 나온다.
 
 지원하는 lock 파일: `package-lock.json`, `pnpm-lock.yaml`.

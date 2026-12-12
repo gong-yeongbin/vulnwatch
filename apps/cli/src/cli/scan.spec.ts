@@ -54,6 +54,12 @@ describe('scan', () => {
 		expect(new Set(keys).size).toBe(keys.length);
 	});
 
+	it('간접 의존이면 경유하는 직접 의존을 via=로 붙인다', async () => {
+		respond = () => HttpResponse.json({ results: [{ verdict: 'vulnerable', package: 'ms', version: '2.0.0', id: 'GHSA-ms', severity: 'MODERATE', fixed: '2.1.3' }] });
+		expect((await run(project)).lines).toEqual(['vulnerable ms@2.0.0 GHSA-ms MODERATE fixed=2.1.3 via=express']);
+		respond = vulnerableLodash;
+	});
+
 	it('취약점이 없으면 출력이 없다 (T61)', async () => {
 		respond = () => HttpResponse.json({ results: [] });
 		expect(await run(project)).toEqual({ code: 0, lines: [] });

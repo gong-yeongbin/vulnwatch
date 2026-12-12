@@ -1,4 +1,4 @@
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fixturePath, PROJECTS } from '../../test/fixtures';
@@ -64,6 +64,20 @@ describe('readLockFile (T129)', () => {
 		expect(await readLockFile(dir)).toEqual({ status: 'unreadable', file: 'package-lock.json' });
 		await touch('package-lock.json', Buffer.alloc(MAX_LOCK_BYTES + 1, 0x20).toString());
 		expect(await readLockFile(dir)).toEqual({ status: 'unreadable', file: 'package-lock.json' });
+	});
+
+	it('npm·pnpm 샘플: 경유하는 직접 의존(via)도 낸다. 그래프를 읽을 수 없는 npm v1은 빈 맵', async () => {
+		for (const project of ['npm', 'pnpm'] as const) {
+			await rm(dir, { recursive: true, force: true });
+			await mkdir(dir);
+			await copyProject(project);
+			const read = await readLockFile(dir);
+			if (read.status !== 'ok') throw new Error(read.status);
+			expect(read.via.get('ms@2.0.0')).toEqual(['express']);
+		}
+		await rm(join(dir, 'pnpm-lock.yaml'));
+		await cp(fixturePath('lock', 'v1.json'), join(dir, 'package-lock.json'));
+		expect(await readLockFile(dir)).toMatchObject({ status: 'ok', via: new Map() });
 	});
 
 	it('npm 샘플: 이름·버전을 중복 없이 낸다', async () => {

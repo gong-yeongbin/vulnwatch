@@ -1,5 +1,5 @@
 import type { Finding } from '../api/client';
-import { clean } from '../cli/output';
+import { clean, formatFinding } from '../cli/output';
 import { commandOutput, connectOutput, hyperlink, findingKey, findingsMessage, findingsOutput, loginOutput, skippedOutput, validFindings } from './output';
 
 const finding = (extra: Partial<Finding> = {}): Finding => ({
@@ -12,6 +12,19 @@ const finding = (extra: Partial<Finding> = {}): Finding => ({
 	...extra,
 });
 const LINE = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
+
+describe('경유하는 직접 의존(via) 표시', () => {
+	it('Claude 줄에는 via=이름(둘까지, 나머지는 +N), 사용자 경고에는 · via 이름. 악성에도 붙는다', () => {
+		expect(formatFinding(finding({ via: ['a'] }))).toBe(`${LINE} via=a`);
+		expect(formatFinding(finding({ via: ['a', 'b', 'c', 'd'] }))).toBe(`${LINE} via=a, b +2`);
+		expect(formatFinding(finding({ via: [] }))).toBe(LINE);
+		expect(findingsMessage([finding({ via: ['@scope/a', 'b', 'c'] })])).toContain('— fixed in 4.17.21 · via @scope/a, b +1\u001b[0m');
+		expect(findingsMessage([finding({ verdict: 'malicious', via: ['a'] })])).toContain('🚨 Malicious lodash@4.17.20 (GHSA-35jh-r3h4-6jhm) · via a\u001b[0m');
+		expect(findingsMessage([finding({ fixed: null, via: ['a'] })])).toContain('no fix available · via a');
+		// 캐시 파일의 값이라 제어 문자는 지운다
+		expect(findingsMessage([finding({ via: ['a\u001b[2J'] })])).toContain('· via a[2J');
+	});
+});
 
 describe('훅 출력 (T99, T156)', () => {
 	it('Claude(additionalContext)에는 정해진 필드의 줄, 사용자(systemMessage)에는 색을 입힌 경고가 간다', () => {
