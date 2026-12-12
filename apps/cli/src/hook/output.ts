@@ -36,16 +36,35 @@ const RED = '\u001b[1;31m';
 const YELLOW = '\u001b[1;33m';
 const RESET = '\u001b[0m';
 
-// 사용자에게 보이는 경고. 서버가 준 값만 clean을 거친다(줄 전체에 걸면 색 코드의 ESC까지 지워진다)
+const SEVERITY_RANK = new Map([['CRITICAL', 0], ['HIGH', 1], ['MODERATE', 2], ['LOW', 3]]);
+const rank = (severity: string | null): number => SEVERITY_RANK.get(severity?.toUpperCase() ?? '') ?? SEVERITY_RANK.size;
+
+const nameOf = (f: Finding): string => `${clean(f.package)}@${f.version === null ? 'all versions' : clean(f.version)}`;
+const viaOfFinding = (f: Finding): string => (f.via?.length ? ` · via ${clean(viaText(f.via))}` : '');
+
+// 패키지@버전마다 머리줄(경유하는 직접 의존)과 그 아래 결과 한 줄씩(심각한 것부터)으로 묶고, 가장 심각한 것이 있는 패키지부터 보인다
+function groupedLines(findings: Finding[], color: string, title: string, detail: (f: Finding) => string): string[] {
+	const groups = new Map<string, Finding[]>();
+	for (const f of findings) {
+		const key = `${f.package}@${f.version ?? ''}`;
+		const group = groups.get(key);
+		if (group) group.push(f);
+		else groups.set(key, [f]);
+	}
+	const sorted = [...groups.values()].map((group) => group.sort((a, b) => rank(a.severity) - rank(b.severity))).sort((a, b) => rank(a[0]!.severity) - rank(b[0]!.severity));
+	return sorted.flatMap((group) => [`  ${color}${title} ${nameOf(group[0]!)}${viaOfFinding(group[0]!)}${RESET}`, ...group.map((f) => `      ${color}${detail(f)}${RESET}`)]);
+}
+
+const vulnerableDetail = (f: Finding): string =>
+	`${[f.id ?? 'unknown id', f.severity].filter(Boolean).map((v) => clean(v!)).join(', ')} — ${f.fixed ? `fixed in ${clean(f.fixed)}` : 'no fix available'}`;
+const maliciousDetail = (f: Finding): string => `${clean(f.id ?? 'unknown id')} — remove this package`;
+
+// 사용자에게 보이는 경고. 서버가 준 값만 clean을 거친다(줄 전체에 걸면 색 코드의 ESC까지 지워진다). 악성이 먼저
 export function findingsMessage(findings: Finding[]): string {
-	const lines = findings.map((f) => {
-		const [pkg, version, id, severity, fixed] = [f.package, f.version, f.id, f.severity, f.fixed].map((v) => (v === null ? null : clean(v)));
-		const name = `${pkg}@${version ?? 'all versions'}`;
-		const via = f.via?.length ? ` · via ${clean(viaText(f.via))}` : '';
-		if (f.verdict === 'malicious') return `  ${RED}🚨 Malicious ${name}${id ? ` (${id})` : ''}${via}${RESET}`;
-		const detail = [id, severity].filter(Boolean).join(', ');
-		return `  ${YELLOW}🔸 Vulnerable ${name}${detail ? ` (${detail})` : ''} — ${fixed ? `fixed in ${fixed}` : 'no fix available'}${via}${RESET}`;
-	});
+	const lines = [
+		...groupedLines(findings.filter((f) => f.verdict === 'malicious'), RED, '🚨 Malicious', maliciousDetail),
+		...groupedLines(findings.filter((f) => f.verdict !== 'malicious'), YELLOW, '🔸 Vulnerable', vulnerableDetail),
+	];
 	// 머리줄은 판정별 개수(0건은 뺀다)
 	const malicious = findings.filter((f) => f.verdict === 'malicious').length;
 	const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(', ');

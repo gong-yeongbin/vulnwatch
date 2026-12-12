@@ -156,7 +156,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		await start();
 		expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
 		const [message] = (await prompt()).json;
-		expect(message!.systemMessage).toContain('fixed in 4.17.21 · via a');
+		expect(message!.systemMessage).toContain('🔸 Vulnerable lodash@4.17.20 · via a');
 		expect(message!.hookSpecificOutput?.additionalContext).toBe(`${LINE_1} via=a`);
 
 		// 직접 의존이 바뀌면(b도 직접 의존) 새로 검사하지 않아도 via를 고친다
@@ -216,7 +216,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		it('결과에 경유하는 직접 의존(via)을 달아 낸다', async () => {
 			await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
 			const { json } = await scan();
-			expect(json[0]!.reason).toContain('fixed in 4.17.21 · via a');
+			expect(json[0]!.reason).toContain('🔸 Vulnerable lodash@4.17.20 · via a');
 			expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
 		});
 

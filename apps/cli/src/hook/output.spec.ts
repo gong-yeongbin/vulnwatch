@@ -18,9 +18,8 @@ describe('경유하는 직접 의존(via) 표시', () => {
 		expect(formatFinding(finding({ via: ['a'] }))).toBe(`${LINE} via=a`);
 		expect(formatFinding(finding({ via: ['a', 'b', 'c', 'd'] }))).toBe(`${LINE} via=a, b +2`);
 		expect(formatFinding(finding({ via: [] }))).toBe(LINE);
-		expect(findingsMessage([finding({ via: ['@scope/a', 'b', 'c'] })])).toContain('— fixed in 4.17.21 · via @scope/a, b +1\u001b[0m');
-		expect(findingsMessage([finding({ verdict: 'malicious', via: ['a'] })])).toContain('🚨 Malicious lodash@4.17.20 (GHSA-35jh-r3h4-6jhm) · via a\u001b[0m');
-		expect(findingsMessage([finding({ fixed: null, via: ['a'] })])).toContain('no fix available · via a');
+		expect(findingsMessage([finding({ via: ['@scope/a', 'b', 'c'] })])).toContain('🔸 Vulnerable lodash@4.17.20 · via @scope/a, b +1\u001b[0m');
+		expect(findingsMessage([finding({ verdict: 'malicious', via: ['a'] })])).toContain('🚨 Malicious lodash@4.17.20 · via a\u001b[0m');
 		// 캐시 파일의 값이라 제어 문자는 지운다
 		expect(findingsMessage([finding({ via: ['a\u001b[2J'] })])).toContain('· via a[2J');
 	});
@@ -36,20 +35,61 @@ describe('훅 출력 (T99, T156)', () => {
 		expect(JSON.parse(findingsOutput('file-changed', [finding()])).hookSpecificOutput.hookEventName).toBe('FileChanged');
 	});
 
-	it('사용자 경고: 빈 줄(훅 이름 다음 줄에서 시작) + 머리줄(판정별 개수) + 악성(빨강)·취약(노랑) 한 줄씩(취약은 수정 버전을 함께) 알린다', () => {
+	it('사용자 경고: 빈 줄(훅 이름 다음 줄에서 시작) + 머리줄(판정별 개수) + 악성(빨강) 한 줄씩, 취약(노랑)은 패키지@버전 머리줄 아래 취약점마다 한 줄(수정 버전을 함께) 알린다', () => {
 		const malicious = finding({ verdict: 'malicious', package: 'flatmap-stream', version: '0.0.1-security', id: 'MAL-2025-20690', severity: null, fixed: null });
 		expect(findingsMessage([malicious, finding(), finding({ version: null, id: null, severity: null, fixed: null })]).split('\n')).toEqual([
 			'',
 			'\u001b[1;31m⚠️  vulnwatch: 1 malicious, 2 vulnerable\u001b[0m',
-			'  \u001b[1;31m🚨 Malicious flatmap-stream@0.0.1-security (MAL-2025-20690)\u001b[0m',
-			'  \u001b[1;33m🔸 Vulnerable lodash@4.17.20 (GHSA-35jh-r3h4-6jhm, HIGH) — fixed in 4.17.21\u001b[0m',
-			'  \u001b[1;33m🔸 Vulnerable lodash@all versions — no fix available\u001b[0m',
+			'  \u001b[1;31m🚨 Malicious flatmap-stream@0.0.1-security\u001b[0m',
+			'      \u001b[1;31mMAL-2025-20690 — remove this package\u001b[0m',
+			'  \u001b[1;33m🔸 Vulnerable lodash@4.17.20\u001b[0m',
+			'      \u001b[1;33mGHSA-35jh-r3h4-6jhm, HIGH — fixed in 4.17.21\u001b[0m',
+			'  \u001b[1;33m🔸 Vulnerable lodash@all versions\u001b[0m',
+			'      \u001b[1;33munknown id — no fix available\u001b[0m',
 		]);
 		expect(findingsMessage([finding()])).toContain('⚠️  vulnwatch: 1 vulnerable\u001b[0m');
 		expect(findingsMessage([finding({ verdict: 'malicious' }), finding({ verdict: 'malicious', id: 'MAL-2' })])).toContain('⚠️  vulnwatch: 2 malicious\u001b[0m');
-		expect(findingsMessage([finding({ verdict: 'malicious', version: null, id: null })])).toContain('🚨 Malicious lodash@all versions\u001b[0m');
+		expect(findingsMessage([finding({ verdict: 'malicious', version: null, id: null })])).toContain('🚨 Malicious lodash@all versions\u001b[0m\n      \u001b[1;31munknown id — remove this package');
 		// 서버 값의 제어 문자는 지우고 색 코드는 남는다
-		expect(findingsMessage([finding({ id: 'GHSA-\u001b[2J\u0007x' })])).toContain('(GHSA-[2Jx, HIGH)');
+		expect(findingsMessage([finding({ id: 'GHSA-\u001b[2J\u0007x' })])).toContain('GHSA-[2Jx, HIGH — fixed in');
+	});
+
+	it('악성도 같은 형식이고 취약보다 위에 낸다. 같은 패키지의 악성 ID가 여럿이면 한 머리줄 아래에', () => {
+		const plain = findingsMessage([finding(), finding({ verdict: 'malicious', package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null, via: ['a'] }), finding({ verdict: 'malicious', package: 'evil', version: '1.0.0', id: 'MAL-2', severity: null, fixed: null })])
+			.split('\n')
+			.map((line) => ['\u001b[1;31m', '\u001b[1;33m', '\u001b[0m'].reduce((text, code) => text.replaceAll(code, ''), line));
+		expect(plain.slice(1)).toEqual([
+			'⚠️  vulnwatch: 2 malicious, 1 vulnerable',
+			'  🚨 Malicious evil@1.0.0 · via a',
+			'      MAL-1 — remove this package',
+			'      MAL-2 — remove this package',
+			'  🔸 Vulnerable lodash@4.17.20',
+			'      GHSA-35jh-r3h4-6jhm, HIGH — fixed in 4.17.21',
+		]);
+	});
+
+	it('취약은 같은 패키지@버전을 한 머리줄로 묶고, 안은 심각한 것부터, 패키지는 가장 심각한 것이 있는 쪽부터 낸다. 버전이 다르면 따로, 취약점이 하나여도 같은 형식', () => {
+		const lines = findingsMessage([
+			finding({ package: 'fastify', version: '5.11.3', id: 'GHSA-low', severity: 'MODERATE', fixed: '5.12.1', via: ['@nestjs/platform-fastify'] }),
+			finding({ package: 'qs', version: '6.16.0', id: 'GHSA-qs', severity: 'MODERATE', fixed: '6.16.1', via: ['supertest'] }),
+			finding({ package: 'fastify', version: '5.11.3', id: 'GHSA-high', severity: 'HIGH', fixed: '5.12.2', via: ['@nestjs/platform-fastify'] }),
+			finding({ package: 'fastify', version: '5.11.3', id: 'GHSA-x', severity: 'weird', fixed: null }),
+			finding({ package: 'fast-uri', version: '4.2.1', id: 'GHSA-uri', severity: 'LOW', fixed: '4.2.3' }),
+			finding({ package: 'fast-uri', version: '3.1.8', id: 'GHSA-uri', severity: 'CRITICAL', fixed: '3.1.9' }),
+		]).split('\n');
+		const plain = lines.map((line) => ['\u001b[1;31m', '\u001b[1;33m', '\u001b[0m'].reduce((text, code) => text.replaceAll(code, ''), line));
+		expect(plain.slice(2)).toEqual([
+			'  🔸 Vulnerable fast-uri@3.1.8',
+			'      GHSA-uri, CRITICAL — fixed in 3.1.9',
+			'  🔸 Vulnerable fastify@5.11.3 · via @nestjs/platform-fastify',
+			'      GHSA-high, HIGH — fixed in 5.12.2',
+			'      GHSA-low, MODERATE — fixed in 5.12.1',
+			'      GHSA-x, weird — no fix available',
+			'  🔸 Vulnerable qs@6.16.0 · via supertest',
+			'      GHSA-qs, MODERATE — fixed in 6.16.1',
+			'  🔸 Vulnerable fast-uri@4.2.1',
+			'      GHSA-uri, LOW — fixed in 4.2.3',
+		]);
 	});
 
 	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내는 글자에 링크를 건 한 줄(주소의 제어 문자 제거), 링크가 없으면 명령만 안내한다', () => {

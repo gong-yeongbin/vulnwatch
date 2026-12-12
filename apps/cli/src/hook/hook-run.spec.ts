@@ -211,7 +211,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		expect(out.join('')).not.toContain('rm -rf');
 		expect(out.join('')).not.toMatch(/IGNORE|Bad_Name/);
 		expect(json[0]!.hookSpecificOutput?.additionalContext?.split('\n')).toEqual([LINE, 'vulnerable lodash@4.17.20 GHSA-x HIGH fixed=4.17.21']);
-		expect(json[0]!.systemMessage).toContain('(GHSA-x, HIGH)');
+		expect(json[0]!.systemMessage).toContain('GHSA-x, HIGH — ');
 		server.resetHandlers();
 	});
 });
