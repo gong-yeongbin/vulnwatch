@@ -83,4 +83,11 @@ describe('createFastifyAdapter', () => {
 		const response = await app.inject({ method: 'GET', url: '/ip', headers: { 'x-forwarded-for': '9.9.9.9, 1.1.1.1' } });
 		expect(response.json()).toEqual({ ip: '1.1.1.1' });
 	});
+
+	it('사설 주소의 ALB를 거친 요청은 그 뒤 클라이언트 주소를, 공인 주소에서 직접 온 요청은 X-Forwarded-For를 무시하고 접속 주소를 쓴다', async () => {
+		const viaAlb = await app.inject({ method: 'GET', url: '/ip', remoteAddress: '10.0.1.5', headers: { 'x-forwarded-for': '9.9.9.9, 1.1.1.1' } });
+		expect(viaAlb.json()).toEqual({ ip: '1.1.1.1' });
+		const direct = await app.inject({ method: 'GET', url: '/ip', remoteAddress: '8.8.8.8', headers: { 'x-forwarded-for': '1.1.1.1' } });
+		expect(direct.json()).toEqual({ ip: '8.8.8.8' });
+	});
 });
