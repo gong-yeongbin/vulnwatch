@@ -86,7 +86,6 @@ describe('parsePnpmLock 의존 그래프', () => {
 	it('워크스페이스: importers마다 직접 의존이고 link:는 따라가지 않는다. 피어 접미사·별칭·v6 키도 읽는다', () => {
 		const text = [
 			"lockfileVersion: '9.0'",
-			'packages: {}',
 			'importers:',
 			'  .:',
 			'    devDependencies:',
@@ -104,16 +103,24 @@ describe('parsePnpmLock 의존 그래프', () => {
 			'      alias:',
 			'        specifier: npm:real@3.0.0',
 			'        version: real@3.0.0',
+			'packages:',
+			'  app-lib@2.0.0:',
+			'    peerDependencies:',
+			'      react: ^18',
+			'      other-peer: ^5',
 			'snapshots:',
 			'  tool@1.0.0:',
 			'    dependencies:',
 			'      deep: 1.0.0',
+			'      other-peer: 5.0.0',
 			'  app-lib@2.0.0(react@18.2.0):',
 			'    dependencies:',
 			'      deep: 1.0.0',
 			'      react: 18.2.0',
+			'      other-peer: 5.0.0',
 			'    optionalDependencies:',
 			'      opt: 1.0.0',
+			'      prisma: 7.0.0',
 			'  real@3.0.0:',
 			'    dependencies:',
 			'      bad: file:../bad',
@@ -121,8 +128,12 @@ describe('parsePnpmLock 의존 그래프', () => {
 		].join('\n');
 		const via = viaOfText(text);
 		expect(via.get('deep@1.0.0')).toEqual(['app-lib', 'tool']);
+		// 풀린 피어(react)는 다른 경로로 닿지 않을 때만 설치된 까닭으로 단다
 		expect(via.get('react@18.2.0')).toEqual(['app-lib']);
 		expect(via.get('opt@1.0.0')).toEqual(['app-lib']);
+		expect(via.get('prisma@7.0.0')).toEqual(['app-lib']);
+		// tool이 직접 쓰는 other-peer는 app-lib의 피어로도 풀렸지만 tool만 단다
+		expect(via.get('other-peer@5.0.0')).toEqual(['tool']);
 		expect(via.get('npm-alias@4.0.0')).toEqual(['alias']);
 		expect([...via.keys()].some((key) => key.includes('shared') || key.includes('bad'))).toBe(false);
 	});
@@ -140,6 +151,9 @@ describe('parsePnpmLock 의존 그래프', () => {
 			'    dependencies:',
 			'      b: /b@2.0.0',
 			'      c: 3.0.0',
+			'      d: 4.0.0',
+			'    peerDependencies:',
+			'      d: ^4',
 			'  /b@2.0.0:',
 			'    resolution: {integrity: x}',
 		].join('\n');
@@ -147,6 +161,8 @@ describe('parsePnpmLock 의존 그래프', () => {
 			new Map([
 				['b@2.0.0', ['a']],
 				['c@3.0.0', ['a']],
+				// 선언된 피어(d)는 다른 경로로 닿지 않아 피어로 단다
+				['d@4.0.0', ['a']],
 			]),
 		);
 	});

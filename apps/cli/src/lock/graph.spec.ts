@@ -1,5 +1,5 @@
 import type { Finding } from '../api/client';
-import { addEdge, addRoot, newGraph, viaOf, withVia } from './graph';
+import { addEdge, addPeer, addRoot, newGraph, viaOf, withVia } from './graph';
 
 describe('viaOf', () => {
 	it('직접 의존마다 닿는 패키지에 그 이름을 달고, 직접 의존 자신은 뺀다', () => {
@@ -32,6 +32,21 @@ describe('viaOf', () => {
 				['y@1.0.0', ['a']],
 			]),
 		);
+	});
+
+	it('피어는 따로 둔다: 다른 경로로 닿으면 그 직접 의존만, 닿지 않는 것(자동 설치된 피어)만 피어를 따라간다', () => {
+		const graph = newGraph();
+		addRoot(graph, 'prisma', 'prisma@1.0.0');
+		addRoot(graph, 'client', 'client@1.0.0');
+		addEdge(graph, 'prisma@1.0.0', 'cross@1.0.0');
+		// client의 풀린 피어 prisma(직접 의존)와 cross: cross는 prisma로 이미 닿으니 client는 달리지 않는다
+		addPeer(graph, 'client@1.0.0', 'prisma@1.0.0');
+		addPeer(graph, 'client@1.0.0', 'cross@1.0.0');
+		// vite는 어디서도 쓰지 않고 vitest의 피어로만 설치됐다
+		addPeer(graph, 'client@1.0.0', 'vite@1.0.0');
+		const via = viaOf(graph);
+		expect(via.get('cross@1.0.0')).toEqual(['prisma']);
+		expect(via.get('vite@1.0.0')).toEqual(['client']);
 	});
 
 	it('직접 의존이 없으면 빈 맵', () => {

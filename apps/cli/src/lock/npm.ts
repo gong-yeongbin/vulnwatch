@@ -1,6 +1,6 @@
 import { safeJsonParse } from '../io/safe-read';
 import { isValidNpmName, type PackageRef } from '../name';
-import { addEdge, addRoot, type Graph, newGraph } from './graph';
+import { addEdge, addPeer, addRoot, type Graph, newGraph } from './graph';
 import { registryKey } from './entry';
 
 export type LockResult = { ok: true; packages: Required<PackageRef>[]; graph?: Graph } | { ok: false };
@@ -52,7 +52,7 @@ function pushValid(result: Required<PackageRef>[], name: string, version: unknow
 const DIRECT_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const EDGE_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
 
-// 의존 그래프(v2·v3). 직접 의존은 루트("")와 워크스페이스 폴더(node_modules 밖의 경로) 항목의 의존에서, 간접 의존은 설치된 항목의 dependencies에서 읽는다.
+// 의존 그래프(v2·v3). 직접 의존은 루트("")와 워크스페이스 폴더(node_modules 밖의 경로) 항목의 의존에서, 간접 의존은 설치된 항목의 dependencies·optionalDependencies·peerDependencies에서 읽는다(피어는 따로 둔다. graph.ts viaOf).
 // 의존 이름이 가리키는 설치 위치는 Node처럼 자기 node_modules에서 시작해 위쪽으로 올라가며 찾는다. 워크스페이스 링크는 따라가지 않는다(그 폴더가 따로 직접 의존을 가진다)
 function graphOf(packages: Record<string, unknown>): Graph {
 	const graph = newGraph();
@@ -82,7 +82,7 @@ function graphOf(packages: Record<string, unknown>): Graph {
 			const to = keyAt(resolve(path, name));
 			if (to === null) continue;
 			if (from === null) addRoot(graph, name, to);
-			else addEdge(graph, from, to);
+			else (isObject(entry.peerDependencies) && Object.hasOwn(entry.peerDependencies, name) ? addPeer : addEdge)(graph, from, to);
 		}
 	}
 	return graph;

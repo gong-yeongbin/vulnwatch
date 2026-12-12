@@ -1,7 +1,7 @@
 import { safeYamlParse } from '../io/safe-read';
 import type { PackageRef } from '../name';
 import { isObject, pushRegistry, registryKey, splitSpec } from './entry';
-import { addEdge, addRoot, type Graph, newGraph } from './graph';
+import { addEdge, addPeer, addRoot, type Graph, newGraph } from './graph';
 import type { LockResult } from './npm';
 
 // pnpm-lock.yaml(lockfileVersion 6·7·9)에서 이름·버전을 뽑는다. 아무것도 실행하지 않는다(safeYamlParse).
@@ -54,15 +54,24 @@ function graphOf(lock: Record<string, unknown>): Graph {
 	for (const [spec, node] of Object.entries(nodes)) {
 		const from = fromKey(spec);
 		if (!from || !isObject(node)) continue;
+		// pnpm은 풀린 피어도 dependencies·optionalDependencies에 적는다. 선언된 피어는 따로 둔다(graph.ts viaOf)
+		const peers = peerNames(lock, spec, node);
 		for (const field of EDGE_FIELDS) {
 			if (!isObject(node[field])) continue;
 			for (const [name, value] of Object.entries(node[field])) {
 				const to = keyOf(name, value);
-				if (to) addEdge(graph, from, to);
+				if (to) (peers.has(name) ? addPeer : addEdge)(graph, from, to);
 			}
 		}
 	}
 	return graph;
+}
+
+// 그 패키지가 선언한 피어 의존 이름. v9는 packages(피어 접미사 없는 키)에, v6·v7은 항목 자신에 있다
+function peerNames(lock: Record<string, unknown>, spec: string, node: Record<string, unknown>): Set<string> {
+	const paren = spec.indexOf('(');
+	const declared = isObject(lock.snapshots) && isObject(lock.packages) ? lock.packages[paren === -1 ? spec : spec.slice(0, paren)] : node;
+	return new Set(isObject(declared) && isObject(declared.peerDependencies) ? Object.keys(declared.peerDependencies) : []);
 }
 
 // snapshots·packages의 키("/이름@버전(피어)")를 "이름@버전"으로

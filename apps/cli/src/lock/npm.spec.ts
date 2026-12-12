@@ -107,7 +107,7 @@ describe('parseNpmLock 의존 그래프', () => {
 				'node_modules/deep/node_modules/nested': { version: '1.0.0', dependencies: { deep: '1.0.0', up: '1.0.0', gone: '1.0.0' } },
 				'node_modules/up': { version: '9.0.0' },
 				'node_modules/opt': { version: '1.0.0', name: 'real-opt' },
-				'node_modules/peer-x': { version: 'not-semver' },
+				'node_modules/peer-x': { version: '3.0.0' },
 				'node_modules/broken': 'nope',
 			},
 		});
@@ -116,6 +116,8 @@ describe('parseNpmLock 의존 그래프', () => {
 		expect(via.get('nested@1.0.0')).toEqual(['app-lib', 'tool']);
 		expect(via.get('up@9.0.0')).toEqual(['app-lib', 'tool']);
 		expect(via.get('real-opt@1.0.0')).toEqual(['app-lib']);
-		expect([...via.keys()].some((key) => key.startsWith('shared') || key.startsWith('peer-x') || key.startsWith('local'))).toBe(false);
+		// 다른 경로로 닿지 않는 피어(peer-x)만 선언한 쪽을 단다
+		expect(via.get('peer-x@3.0.0')).toEqual(['app-lib']);
+		expect([...via.keys()].some((key) => key.startsWith('shared') || key.startsWith('local'))).toBe(false);
 	});
 });
