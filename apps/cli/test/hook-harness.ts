@@ -56,10 +56,10 @@ export type HookJson = {
 };
 
 // 캐시 폴더의 파일 하나를 읽는다(없으면 null)
-export async function readCacheFile(cache: string): Promise<{ checked: string[]; findings: unknown[] } | null> {
+export async function readCacheFile(cache: string): Promise<{ checked: string[]; findings: unknown[]; scannedAt: number } | null> {
 	const files = await readdir(join(cache, 'vulnwatch')).catch(() => []);
 	const file = files.find((f) => f.endsWith('.json'));
-	return file ? (JSON.parse(await readFile(join(cache, 'vulnwatch', file), 'utf8')) as { checked: string[]; findings: unknown[] }) : null;
+	return file ? (JSON.parse(await readFile(join(cache, 'vulnwatch', file), 'utf8')) as { checked: string[]; findings: unknown[]; scannedAt: number }) : null;
 }
 
 // npm lock v3 텍스트

@@ -37,7 +37,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 	const setChecked = async (dir: string, checked: string[]) => {
 		const path = await cachePath(dir, env(), home);
 		const current = await loadCache(path);
-		await saveCache(path, { checked: new Set(checked), findings: current?.findings ?? [], shown: current?.shown ?? new Set() });
+		await saveCache(path, { checked: new Set(checked), findings: current?.findings ?? [], shown: current?.shown ?? new Set(), scannedAt: current?.scannedAt ?? 0 });
 	};
 	// 캐시의 결과. 비교는 Claude에 넘기는 줄 형식으로
 	const pending = async (dir: string) => (await loadCache(await cachePath(dir, env(), home)))?.findings.map(formatFinding);
@@ -104,7 +104,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		const lock = join(project, 'package-lock.json');
 		const evil = { verdict: 'malicious' as const, package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null };
 		await writeFile(lock, lockText({ lodash: '4.17.20', evil: '1.0.0' }));
-		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set() });
+		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set(), scannedAt: 0 });
 		const MAL = 'malicious evil@1.0.0 MAL-1';
 
 		// 취약만 once: 첫 프롬프트는 둘 다, 다음부터 악성만
@@ -140,10 +140,10 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		const path = await cachePath(project, env(), home);
 		const bad = { verdict: 'vulnerable' as const, package: 'x', version: '1.0.0', id: 'GHSA-\u202ey\u0007', severity: null, fixed: null };
 		const evil = { ...bad, verdict: 'malicious' as const, package: 'evil', id: 'MAL-1' };
-		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: 'Bad_Name' }, evil], shown: new Set() });
+		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: 'Bad_Name' }, evil], shown: new Set(), scannedAt: 0 });
 		expect(context((await prompt()).json)).toEqual(['malicious evil@1.0.0 MAL-1\nvulnerable x@1.0.0 GHSA-y']);
 
-		await saveCache(path, { checked: new Set(), findings: [{ ...bad, package: 'Bad_Name' }], shown: new Set() });
+		await saveCache(path, { checked: new Set(), findings: [{ ...bad, package: 'Bad_Name' }], shown: new Set(), scannedAt: 0 });
 		expect((await prompt()).out).toEqual([]);
 	});
 

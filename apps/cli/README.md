@@ -29,7 +29,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
     SSH 세션(`SSH_CONNECTION`·`SSH_TTY`)에서는 열지 않는다. 열지 못하면 링크 안내만 남는다.
     입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`·`/vulnwatch:scan`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 프롬프트를 막아(`decision: block`) 모델 차례 없이 안내만 보인다.
     `/vulnwatch:scan`은 `cwd` lock 전체를 검사해 캐시 `findings`를 새로 쓰고(SessionStart와 같다) 결과 전부를 낸다(`once` 설정과 상관없이, 없으면 "✅ vulnwatch: no issues found"). 로그인 전이면 링크, lock이 없거나 서버 장애면 그 안내를 낸다.
-  - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사해 캐시 `findings`를 새로 쓴다. 결과는 내지 않는다(첫 프롬프트가 보인다). lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
+  - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체를 검사해 캐시 `findings`를 새로 쓴다. 마지막 전체 검사(`scannedAt`)가 6시간 안이고 lock의 모든 항목을 이미 검사했으면 서버에 묻지 않는다(경고는 캐시에서 계속 보인다). 결과는 내지 않는다(첫 프롬프트가 보인다). lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.
   - FileChanged(matcher `package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock`): Claude Code가 연 폴더의 그 파일이 디스크에서 바뀌면(`change`·`add`, 지움은 무시) 불린다.
     Claude의 도구, `!` 명령, 다른 터미널 어느 쪽이 바꿨든 같다. 바뀐 파일의 폴더 기준으로 `package.json`이면 그 이름@범위, lock이면 그 폴더에서 고른 lock에서 지난번과 달라진 항목만 검사하고, 캐시를 지금 lock 기준으로 맞춘다(lock에서 빠진 항목은 검사 기록·결과에서 지워 더 보이지 않고, 다시 설치하면 다시 검사한다).
     FileChanged 출력은 화면에 보이지 않아(직접 확인) 결과는 출력하지 않고 캐시 `findings`에 더한다. 프롬프트마다 UserPromptSubmit이 알린다. 쓰기마다 불리지만 바뀐 항목만 보내 두 번째부터는 요청이 없다.
@@ -38,7 +38,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   - Claude(`hookSpecificOutput.additionalContext`)에는 정해진 필드의 결과 줄(`scan`과 같은 형식)을, 사용자(`systemMessage`)에는 같은 필드로 만든 경고를 보낸다.
     경고는 줄바꿈으로 시작해(Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄부터) 영어로 머리줄(판정별 개수, 0건은 뺀다. 예: "⚠️ vulnwatch: 2 malicious, 1 vulnerable") 뒤에 악성(빨강, "🚨 Malicious")·취약(노랑, "🔸 Vulnerable", "fixed in <버전>" 또는 "no fix available")을 한 줄씩 낸다(ANSI SGR, `systemMessage`가 평소 흐리게 보여서다). 건너뜀·로그인 안내(로그인 링크)는 사용자에게만.
   - 같은 결과(판정·패키지·버전·ID)는 한 줄만 낸다. 서버가 정상 응답했을 때만 결과를 고친다.
-  - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`, 지금 설치된 항목의 검사 결과(`findings`, 서버 응답과 같은 필드)만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
+  - 캐시: `$XDG_CACHE_HOME/vulnwatch/<프로젝트 해시>.json`, 없으면 `~/.cache/vulnwatch/`(폴더 700, 파일 600, 임시 파일에 쓰고 rename. 토큰 파일 `credentials.json`과 같은 방식이고, 쓰지 못해도 훅을 막지 않는다). 검사한 `이름@버전`·package.json의 `이름@범위`, 지금 설치된 항목의 검사 결과(`findings`, 서버 응답과 같은 필드), 마지막 전체 검사 시각(`scannedAt`)만 담고 경로·원격 주소는 쓰지 않는다. 지우면 다음 훅이 처음처럼 전부 검사한다.
 
 ## 환경 변수
 

@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 import { findingsMessage } from './output';
+import { SCAN_INTERVAL_MS } from './session-start';
 
 type Sent = { name: string; version?: string };
 const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21' });
@@ -52,6 +54,13 @@ describe('SessionStart 훅 (T100, T156)', () => {
 
 	const prompt = () => runHookCommand('user-prompt-submit', { cwd: project, prompt: 'hi', session_id: 's1' }, { home: join(root, 'home'), cache });
 	const shown = async () => (await prompt()).json.map((j) => j.hookSpecificOutput?.additionalContext);
+	// 마지막 전체 검사 시각을 고친다(하네스의 now는 NOW 고정이라 캐시 쪽을 옮긴다). 기본은 간격보다 오래전
+	const setScannedAt = async (scannedAt: number) => {
+		const path = await cachePath(project, { XDG_CACHE_HOME: cache }, join(root, 'home'));
+		const current = await loadCache(path);
+		await saveCache(path, { ...current!, scannedAt });
+	};
+	const age = (ms = SCAN_INTERVAL_MS) => setScannedAt(NOW - ms);
 
 	it('결과는 내지 않고 캐시에 새로 쓴다(프롬프트가 보인다): 첫 실행, 반복, 새 ID, 버전 바뀜과 되돌림, lock 없음·깨짐', async () => {
 		// (1) 캐시 없이
@@ -65,14 +74,16 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		const prompted = await prompt();
 		expect(prompted.json).toEqual([{ systemMessage: findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]), hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: LINE_1 } }]);
 
-		// (2) 같은 입력: 다시 보내고 같은 결과(겹치지 않음)
+		// (2) 같은 입력: 간격이 지났으면 다시 보내고 같은 결과(겹치지 않음)
 		sent.length = 0;
+		await age();
 		expect((await start()).out).toEqual([]);
 		expect(sent.flat()).toHaveLength(2);
 		expect(await shown()).toEqual([LINE_1]);
 
 		// (3) 새 ID가 더해진다
 		ids = ['GHSA-35jh-r3h4-6jhm', 'GHSA-test-0002'];
+		await age();
 		await start();
 		expect(await shown()).toEqual([`${LINE_1}\n${LINE_2}`]);
 
@@ -97,6 +108,35 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect((await start()).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
 		expect(sent).toEqual([]);
 		expect(await readCacheFile(cache)).toEqual(after4);
+	});
+
+	it('최근(6시간 안)에 전체를 검사했고 lock이 그대로면 서버에 묻지 않는다. 지났거나 lock에 새 항목이 있으면 다시 검사한다', async () => {
+		await start();
+		expect(sent.flat()).toHaveLength(2);
+		expect((await readCacheFile(cache))?.scannedAt).toBe(NOW);
+
+		// 같은 lock, 방금 검사: 요청 없음, 경고는 캐시에서
+		sent.length = 0;
+		expect((await start()).out).toEqual([]);
+		expect(sent).toEqual([]);
+		expect(await shown()).toEqual([LINE_1]);
+		await age(SCAN_INTERVAL_MS - 1);
+		await start();
+		expect(sent).toEqual([]);
+
+		// 간격이 지남, 시각이 미래(시계가 되돌려짐): 다시 검사
+		for (const ms of [SCAN_INTERVAL_MS, -1000]) {
+			await age(ms);
+			sent.length = 0;
+			await start();
+			expect(sent.flat()).toHaveLength(2);
+		}
+
+		// lock에 새 항목: 최근이어도 전체를 다시 검사한다
+		sent.length = 0;
+		await writeLock({ lodash: '4.17.20', a: '1.0.0', b: '2.0.0' });
+		await start();
+		expect(sent.flat()).toHaveLength(3);
 	});
 
 	it('서버 장애면 건너뜀 한 줄이고 캐시를 만들지 않는다', async () => {

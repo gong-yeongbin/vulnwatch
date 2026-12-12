@@ -42,7 +42,11 @@ function pruneShown(cache: Cache): void {
 export const warnOnce = (env: HookContext['env'], verdict: Finding['verdict']): boolean =>
 	env[verdict === 'malicious' ? 'VULNWATCH_WARN_MALICIOUS' : 'VULNWATCH_WARN_VULNERABLE'] === 'once';
 
-// SessionStart: cwd의 lock 전체를 매번 검사해 findings를 새로 쓴다. 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
+// 마지막 전체 검사가 이 시간 안이고 lock의 모든 항목을 이미 검사했으면 SessionStart는 서버에 묻지 않는다(큰 lock·잦은 세션의 요청을 줄인다).
+// 새 취약점은 시간이 지나며 생기므로 이 시간이 지나면 다시 전체를 검사한다
+export const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+// SessionStart: cwd의 lock 전체를 검사해 findings를 새로 쓴다(최근에 검사했고 lock이 그대로면 건너뛴다). 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
 // 건너뜀·로그인 안내만 낸다(연동 직후 UserPromptSubmit이 대신 부를 때도 같다)
 export async function sessionStart(dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
@@ -51,15 +55,18 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 		ctx.out(skippedOutput());
 		return;
 	}
+	const path = await cachePath(dir, ctx.env, ctx.home);
+	const cache = (await loadCache(path)) ?? emptyCache();
+	const age = ctx.now() - cache.scannedAt;
+	if (age >= 0 && age < SCAN_INTERVAL_MS && lock.packages.every((p) => cache.checked.has(refKey(p)))) return;
 	const findings = await checkOrNotify(lock.packages, ctx);
 	if (findings === null) return;
 
 	// 서버가 정상 응답했을 때만 캐시를 고친다
-	const path = await cachePath(dir, ctx.env, ctx.home);
-	const cache = (await loadCache(path)) ?? emptyCache();
 	await syncToLock(cache, dir, lock.packages);
 	cache.findings = [];
 	addFindings(cache, findings);
+	cache.scannedAt = ctx.now();
 	await saveCache(path, cache);
 }
 
@@ -137,6 +144,7 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	await syncToLock(cache, dir, lock.packages);
 	cache.findings = [];
 	addFindings(cache, result.findings);
+	cache.scannedAt = ctx.now();
 	await saveCache(path, cache);
 	const shown = sortFindings(cache.findings);
 	// findingsMessage의 맨 앞 줄바꿈은 훅 이름 뒤에 붙는 systemMessage용이라 뺀다
