@@ -40,9 +40,10 @@ function pruneShown(cache: Cache): void {
 	cache.shown = new Set([...cache.shown].filter((key) => current.has(key)));
 }
 
-// 판정별 반복 방식. VULNWATCH_WARN_MALICIOUS·VULNWATCH_WARN_VULNERABLE이 once면 한 번만, 그 밖(없음·모르는 값)은 프롬프트마다
+// 판정별 반복 방식. 악성은 always(프롬프트마다)가 기본이고 VULNWATCH_WARN_MALICIOUS가 once일 때만 한 번만,
+// 취약은 once(한 번만)가 기본이고 VULNWATCH_WARN_VULNERABLE이 always일 때만 프롬프트마다. 그 밖(없음·모르는 값)은 기본을 따른다
 export const warnOnce = (env: HookContext['env'], verdict: Finding['verdict']): boolean =>
-	env[verdict === 'malicious' ? 'VULNWATCH_WARN_MALICIOUS' : 'VULNWATCH_WARN_VULNERABLE'] === 'once';
+	verdict === 'malicious' ? env.VULNWATCH_WARN_MALICIOUS === 'once' : env.VULNWATCH_WARN_VULNERABLE !== 'always';
 
 // 마지막 전체 검사가 이 시간 안이고 lock의 모든 항목을 이미 검사했으면 SessionStart는 서버에 묻지 않는다(큰 lock·잦은 세션의 요청을 줄인다).
 // 새 취약점은 시간이 지나며 생기므로 이 시간이 지나면 다시 전체를 검사한다

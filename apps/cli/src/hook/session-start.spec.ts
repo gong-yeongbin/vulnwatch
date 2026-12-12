@@ -52,7 +52,8 @@ describe('SessionStart 훅 (T100, T156)', () => {
 	});
 	afterAll(() => server.close());
 
-	const prompt = () => runHookCommand('user-prompt-submit', { cwd: project, prompt: 'hi', session_id: 's1' }, { home: join(root, 'home'), cache });
+	// 취약 경고의 기본은 once라, 캐시 내용을 프롬프트마다 보려고 always로 부른다
+	const prompt = () => runHookCommand('user-prompt-submit', { cwd: project, prompt: 'hi', session_id: 's1' }, { home: join(root, 'home'), cache, env: { VULNWATCH_WARN_VULNERABLE: 'always' } });
 	const shown = async () => (await prompt()).json.map((j) => j.hookSpecificOutput?.additionalContext);
 	// 마지막 전체 검사 시각을 고친다(하네스의 now는 NOW 고정이라 캐시 쪽을 옮긴다). 기본은 간격보다 오래전
 	const setScannedAt = async (scannedAt: number) => {

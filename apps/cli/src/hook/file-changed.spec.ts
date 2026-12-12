@@ -32,7 +32,8 @@ describe('FileChanged 훅 (T103, T104)', () => {
 	const env = () => ({ XDG_CACHE_HOME: cache });
 	// cwd는 다른 폴더여도 바뀐 파일의 폴더가 기준이다
 	const changed = (file_path: string, event = 'change') => runHookCommand('file-changed', { hook_event_name: 'FileChanged', cwd: other, file_path, event }, { home, cache });
-	const prompt = (cwd = project, warn: Record<string, string> = {}) =>
+	// 취약 경고의 기본은 once라, 반복을 보는 테스트는 always로 부른다(once·기본값은 warn을 직접 넘긴다)
+	const prompt = (cwd = project, warn: Record<string, string> = { VULNWATCH_WARN_VULNERABLE: 'always' }) =>
 		runHookCommand('user-prompt-submit', { hook_event_name: 'UserPromptSubmit', cwd, prompt: 'hi', session_id: 's1' }, { home, cache, env: warn });
 	const setChecked = async (dir: string, checked: string[]) => {
 		const path = await cachePath(dir, env(), home);
@@ -99,7 +100,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		expect(context((await prompt()).json)).toEqual([LINE]);
 	});
 
-	it('VULNWATCH_WARN_*=once면 그 판정은 한 번만 보이고, 지웠다가 다시 설치하면 다시 보인다. 모르는 값은 always', async () => {
+	it('악성은 always, 취약은 once가 기본이고 VULNWATCH_WARN_*로 바꾼다. once는 지웠다가 다시 설치하면 다시 보인다. 모르는 값은 기본을 따른다', async () => {
 		const path = await cachePath(project, env(), home);
 		const lock = join(project, 'package-lock.json');
 		const evil = { verdict: 'malicious' as const, package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null };
@@ -107,17 +108,18 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set(), scannedAt: 0 });
 		const MAL = 'malicious evil@1.0.0 MAL-1';
 
-		// 취약만 once: 첫 프롬프트는 둘 다, 다음부터 악성만
-		const vulnOnce = { VULNWATCH_WARN_VULNERABLE: 'once' };
-		expect(context((await prompt(project, vulnOnce)).json)).toEqual([`${MAL}\n${LINE}`]);
-		expect(context((await prompt(project, vulnOnce)).json)).toEqual([MAL]);
+		// 기본(악성 always, 취약 once): 첫 프롬프트는 둘 다, 다음부터 악성만
+		const byDefault = {};
+		expect(context((await prompt(project, byDefault)).json)).toEqual([`${MAL}\n${LINE}`]);
+		expect(context((await prompt(project, byDefault)).json)).toEqual([MAL]);
 		// 악성도 once: 악성은 아직 보이지 않은 것으로 남아 있어 한 번 더, 그 뒤 출력 없음
 		const bothOnce = { VULNWATCH_WARN_MALICIOUS: 'once', VULNWATCH_WARN_VULNERABLE: 'once' };
 		expect(context((await prompt(project, bothOnce)).json)).toEqual([MAL]);
 		expect((await prompt(project, bothOnce)).out).toEqual([]);
-		// 기본·모르는 값은 always
+		// 취약도 always: 이미 보인 것도 프롬프트마다
 		expect(context((await prompt()).json)).toEqual([`${MAL}\n${LINE}`]);
-		expect(context((await prompt(project, { VULNWATCH_WARN_MALICIOUS: 'never', VULNWATCH_WARN_VULNERABLE: 'ONCE' })).json)).toEqual([`${MAL}\n${LINE}`]);
+		// 모르는 값은 기본을 따른다: 악성은 반복, 취약은 한 번만(이미 보였으니 악성만)
+		expect(context((await prompt(project, { VULNWATCH_WARN_MALICIOUS: 'never', VULNWATCH_WARN_VULNERABLE: 'ALWAYS' })).json)).toEqual([MAL]);
 
 		// lodash를 지우면 shown에서도 빠지고, 다시 설치하면 once여도 다시 보인다
 		await writeFile(lock, lockText({ evil: '1.0.0' }));
