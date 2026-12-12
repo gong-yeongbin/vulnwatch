@@ -10,3 +10,8 @@ onlyBuiltDependencies:
   - msw
   # prisma migrate deploy가 쓰는 schema engine 바이너리. 허용하지 않으면 CLI가 첫 실행 때 내려받는다
   - "@prisma/engines"
+
+# @prisma/config가 effect를 3.20.0으로 고정해 둔다(GHSA-7589-6fvf-x4pw, 3.22.1에서 수정).
+# 같은 3.x 패치 안에서 올린다. prisma가 effect를 올리면 지운다
+overrides:
+  effect: 3.22.1
