@@ -16,7 +16,7 @@ vulnwatch(JS 의존성 보안 검사 서버와 Claude Code 훅용 CLI) 전용 �
 
 ## 버전 동결
 
-메이저를 올리지 않는다. Node 24, pnpm 10.13.1, NestJS 11, Vitest 4, ioredis 5, Prisma 7.
+메이저를 올리지 않는다. Node 24, pnpm 10.13.1, NestJS 12, Vitest 4, ioredis 5, Prisma 7.
 
 ## 완료 기준
 

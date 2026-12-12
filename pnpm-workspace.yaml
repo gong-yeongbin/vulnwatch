@@ -15,6 +15,3 @@ onlyBuiltDependencies:
 # 같은 3.x 패치 안에서 올린다. prisma가 effect를 올리면 지운다
 overrides:
   effect: 3.22.1
-  # @nestjs/cli 11.0.24가 glob을 13.0.6으로 고정해 둔다(GHSA-3g3m-2fjr-6pw4, 13.0.7에서 수정). 같은 13.x 패치 안에서 올린다.
-  # @nestjs/cli가 glob을 올리면 지운다
-  glob@13.0.6: 13.0.7

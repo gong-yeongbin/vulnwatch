@@ -1,6 +1,6 @@
 # apps/server
 
-JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` CLI가 부르는 원격 서버다. NestJS 11 + Fastify + Prisma/PostgreSQL + Valkey(ioredis).
+JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` CLI가 부르는 원격 서버다. NestJS 12 + Fastify + Prisma/PostgreSQL + Valkey(ioredis).
 계획은 루트의 `munjigi-mcp-plan.pdf`(munjigi 레포에서 옮겨 온 문서라 옛 이름 deps를 쓴다), 단계별 작업은 `docs/tasks/deps-mvp*.md`(로컬 전용).
 
 ## 아키텍처
