@@ -11,6 +11,7 @@ vulnwatch(JS 의존성 보안 검사 서버와 Claude Code 훅용 CLI) 전용 �
 
 ## 문서
 
+구성 요소 관계와 데이터 흐름, 설계 결정의 이유는 루트 `ARCHITECTURE.md`.
 계획은 루트 `munjigi-mcp-plan.pdf`. munjigi 레포에서 옮겨 온 문서라 옛 이름(munjigi, deps)을 쓴다.
 단계별 작업·테스트 리스트는 `docs/tasks/deps-mvp*.md`, 작업 기록은 `_workspace/`. 계획 PDF와 함께 모두 로컬 전용이라 git에 올리지 않는다(`.gitignore`).
 
