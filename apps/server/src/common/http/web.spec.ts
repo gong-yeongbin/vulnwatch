@@ -67,8 +67,8 @@ describe('요청 헤더·공개 주소', () => {
 		expect(headerOf({ ip: '', url: '', headers: { b: '3' } }, 'b')).toBe('3');
 	});
 
-	it('VULNWATCH_PUBLIC_URL의 origin(경로·끝 슬래시 없음)', () => {
-		expect(publicUrlOf(configOf({ VULNWATCH_PUBLIC_URL: 'https://vulnwatch.example.invalid/' }))).toBe('https://vulnwatch.example.invalid');
-		expect(publicUrlOf(configOf({ VULNWATCH_PUBLIC_URL: 'http://localhost:3002/x' }))).toBe('http://localhost:3002');
+	it('PUBLIC_URL의 origin(경로·끝 슬래시 없음)', () => {
+		expect(publicUrlOf(configOf({ PUBLIC_URL: 'https://vulnwatch.example.invalid/' }))).toBe('https://vulnwatch.example.invalid');
+		expect(publicUrlOf(configOf({ PUBLIC_URL: 'http://localhost:3002/x' }))).toBe('http://localhost:3002');
 	});
 });

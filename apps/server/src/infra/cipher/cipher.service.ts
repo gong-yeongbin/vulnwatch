@@ -12,9 +12,9 @@ export class CipherService {
 	private readonly key: Buffer;
 
 	constructor(config: ConfigService) {
-		this.key = Buffer.from(config.getOrThrow<string>('VULNWATCH_KEY_ENCRYPTION_KEY'), 'base64');
+		this.key = Buffer.from(config.getOrThrow<string>('ENCRYPTION_KEY'), 'base64');
 		// 키가 틀리면 첫 서명이 아니라 기동 단계에서 실패하게 한다
-		if (this.key.length !== 32) throw new Error('VULNWATCH_KEY_ENCRYPTION_KEY는 base64로 인코딩한 32바이트여야 합니다.');
+		if (this.key.length !== 32) throw new Error('ENCRYPTION_KEY는 base64로 인코딩한 32바이트여야 합니다.');
 	}
 
 	encrypt(plain: string): string {

@@ -68,13 +68,13 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - vulnwatch가 직접 토큰을 낸다. 사용자 확인만 Google OIDC(`modules/google`)에 맡긴다. 프로토콜은 `modules/oauth`, 세션·사용자는 `modules/account`.
 - 로그인은 CLI의 Device Flow 하나다. MCP 서버와 MCP용 브라우저 OAuth(인가 코드 + PKCE, DCR, 동의 화면, 보호 리소스 메타데이터)는 두지 않는다(2026-12-11 결정).
   401의 `WWW-Authenticate`는 `Bearer`(잘못된 토큰이면 `Bearer error="invalid_token"`).
-- 액세스 토큰은 ES256 JWT 1시간(`typ: at+jwt`, `iss`=`aud`=`VULNWATCH_PUBLIC_URL`). 리프레시는 30일, DB에는 SHA-256 해시만, 매번 교체하고 재사용이면 계열 전체 폐기.
-- 서명 키는 `signing_keys` 테이블. 개인 JWK는 `VULNWATCH_KEY_ENCRYPTION_KEY`(32바이트 base64)로 AES-256-GCM 암호화. 30일마다 교체(Valkey 락), 이전 키는 2시간 JWKS에 남는다.
-  `VULNWATCH_KEY_ENCRYPTION_KEY`를 바꾸면 기존 키를 풀 수 없으니 바꾸지 않는다.
+- 액세스 토큰은 ES256 JWT 1시간(`typ: at+jwt`, `iss`=`aud`=`PUBLIC_URL`). 리프레시는 30일, DB에는 SHA-256 해시만, 매번 교체하고 재사용이면 계열 전체 폐기.
+- 서명 키는 `signing_keys` 테이블. 개인 JWK는 `ENCRYPTION_KEY`(32바이트 base64)로 AES-256-GCM 암호화. 30일마다 교체(Valkey 락), 이전 키는 2시간 JWKS에 남는다.
+  `ENCRYPTION_KEY`를 바꾸면 기존 키를 풀 수 없으니 바꾸지 않는다.
 - OAuth 프로토콜 엔드포인트의 오류는 RFC 형식 `{ error, error_description }`(`oauth-error.ts`). 다른 API는 `{ code, message }` 그대로.
 - 브라우저 화면(기기 승인·로그인 실패)은 서버가 그리는 HTML이다(`views.ts`, JS 없음, CSRF 토큰, 출력은 모두 `escapeHtml`).
 - OAuth 클라이언트는 마이그레이션이 넣는 CLI 클라이언트 `vulnwatch-cli`(device_code·refresh_token) 하나다.
-- Google 클라이언트는 vulnwatch 전용이다. 콘솔에 `<VULNWATCH_PUBLIC_URL>/auth/google/callback`을 승인된 redirect URI로 등록한다.
+- Google 클라이언트는 vulnwatch 전용이다. 콘솔에 `<PUBLIC_URL>/auth/google/callback`을 승인된 redirect URI로 등록한다.
 - 테스트: 서비스 유닛은 `test/fakes.ts`의 메모리 저장소, Google은 `test/google.ts`(테스트 RSA 키 + msw), e2e 로그인 우회는 `test/auth.ts`의 `signIn`.
   `oauth.integration.spec.ts`는 `vulnwatch_test`의 `signing_keys`를 비운다.
 

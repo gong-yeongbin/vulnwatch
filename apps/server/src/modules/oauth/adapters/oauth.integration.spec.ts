@@ -16,7 +16,7 @@ import { KEY_ROTATION_LOCK_KEY, ValkeyKeyRotationLock } from './valkey-key-rotat
 // docker compose의 postgres(vulnwatch database)·valkey(1번) 위에서 본다(`pnpm docker:up` 선행).
 // signing_keys는 비우고 쓴다(로컬 서버의 서명 키도 지워진다. 다음 기동 때 새로 만든다)
 describe('oauth 어댑터 (통합)', () => {
-	const config = new ConfigService({ DATABASE_URL: process.env.DATABASE_URL, REDIS_URL: process.env.REDIS_URL, VULNWATCH_KEY_ENCRYPTION_KEY: process.env.VULNWATCH_KEY_ENCRYPTION_KEY });
+	const config = new ConfigService({ DATABASE_URL: process.env.DATABASE_URL, REDIS_URL: process.env.REDIS_URL, ENCRYPTION_KEY: process.env.ENCRYPTION_KEY });
 	const prisma = new PrismaService(config);
 	const valkey = new ValkeyService(config);
 	const sub = `test-oauth-${randomUUID()}`;

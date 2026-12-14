@@ -202,9 +202,9 @@ describe('TokenService', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('issuer는 VULNWATCH_PUBLIC_URL의 origin이다', async () => {
+	it('issuer는 PUBLIC_URL의 origin이다', async () => {
 		const { keys, refreshTokens, grants, users, user } = await tokenServices(NOW);
-		const service = new TokenService(keys, refreshTokens, grants, users, configOf({ VULNWATCH_PUBLIC_URL: 'https://vulnwatch.example.invalid/' }));
+		const service = new TokenService(keys, refreshTokens, grants, users, configOf({ PUBLIC_URL: 'https://vulnwatch.example.invalid/' }));
 		expect(decodeJwt((await service.issue(user, CLI_CLIENT_ID, NOW)).access_token)).toMatchObject({ iss: 'https://vulnwatch.example.invalid', aud: 'https://vulnwatch.example.invalid' });
 	});
 });

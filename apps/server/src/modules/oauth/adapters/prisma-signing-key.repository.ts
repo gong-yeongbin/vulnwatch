@@ -4,7 +4,7 @@ import { CipherService } from '@/infra/cipher/cipher.service';
 import { PrismaService } from '@/infra/prisma/prisma.service';
 import type { SigningKeyRepository, StoredSigningKey } from '../ports/signing-key.repository';
 
-// 개인 JWK는 VULNWATCH_KEY_ENCRYPTION_KEY로 암호화해 private_jwk_enc에 둔다. DB가 새어도 서명 키는 바로 쓸 수 없다
+// 개인 JWK는 ENCRYPTION_KEY로 암호화해 private_jwk_enc에 둔다. DB가 새어도 서명 키는 바로 쓸 수 없다
 @Injectable()
 export class PrismaSigningKeyRepository implements SigningKeyRepository {
 	constructor(

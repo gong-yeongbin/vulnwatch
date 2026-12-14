@@ -1,17 +1,16 @@
-# 서브도메인 위임. 상위 도메인(gong-yeongbin.com)의 호스팅 존은 B에 있다. A에 var.domain 이름의 존을 만들고,
-# B에는 이 존의 NS 레코드 4줄(output name_servers)을 한 번만 넣는다. 그 뒤 인증서 검증·ALB 레코드는 모두 A 안에서 끝난다.
-#
-# 첫 apply는 두 단계다. 위임 전에는 ACM 검증이 끝나지 않아 apply가 멈춘다.
-#   1) terraform apply -target=aws_route53_zone.this  → output name_servers를 B 존에 NS 레코드로 등록
-#   2) terraform apply                                 → 인증서 검증 이후 전부
-resource "aws_route53_zone" "this" {
-  name = var.domain
+# 호스팅 존은 B에 있다(상위 도메인 gong-yeongbin.com). A에는 존을 만들지 않고, B 존에 레코드만 쓴다(munjigi와 같은 방식).
+# 인증서는 ALB와 같은 계정(A)에서 발급하고(alb.tf), 그 검증 레코드와 서비스 레코드를 B 존에 쓴다.
+# 그래서 apply 한 번에 A(기본 provider)와 B(alias b) 두 계정의 자격 증명이 필요하다
+data "aws_route53_zone" "parent" {
+  provider = aws.b
+  name     = "${var.parent_domain}."
 }
 
 resource "aws_route53_record" "app" {
-  zone_id = aws_route53_zone.this.zone_id
-  name    = var.domain
-  type    = "A"
+  provider = aws.b
+  zone_id  = data.aws_route53_zone.parent.zone_id
+  name     = var.domain
+  type     = "A"
 
   alias {
     name                   = data.aws_lb.a.dns_name

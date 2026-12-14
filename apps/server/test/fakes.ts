@@ -16,7 +16,7 @@ export const PUBLIC_URL = 'http://localhost:3002';
 export const configOf = (values: Record<string, string> = {}) =>
 	({
 		getOrThrow: (key: string) => {
-			const value = values[key] ?? { VULNWATCH_PUBLIC_URL: PUBLIC_URL }[key];
+			const value = values[key] ?? { PUBLIC_URL }[key];
 			if (value === undefined) throw new Error(`설정 없음: ${key}`);
 			return value;
 		},

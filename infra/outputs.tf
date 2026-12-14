@@ -1,8 +1,3 @@
-# 첫 apply의 1단계 뒤 이 값을 B의 상위 도메인 존에 NS 레코드(이름: var.domain)로 등록한다
-output "name_servers" {
-  value = aws_route53_zone.this.name_servers
-}
-
 output "ecr_repository_url" {
   value = aws_ecr_repository.this.repository_url
 }

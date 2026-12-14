@@ -6,11 +6,11 @@ locals {
   image          = "${aws_ecr_repository.this.repository_url}:latest"
 
   environment = {
-    NODE_ENV             = "production"
-    PORT                 = tostring(local.container_port)
-    LOG_LEVEL            = "info"
-    VULNWATCH_PUBLIC_URL = local.public_url
-    GOOGLE_CLIENT_ID     = var.google_client_id
+    NODE_ENV         = "production"
+    PORT             = tostring(local.container_port)
+    LOG_LEVEL        = "info"
+    PUBLIC_URL       = local.public_url
+    GOOGLE_CLIENT_ID = var.google_client_id
     # A Valkey는 TLS·AUTH 없음. DB 번호로 mecross·munjigi와 키를 나눈다
     REDIS_URL = "redis://${data.aws_elasticache_replication_group.valkey.primary_endpoint_address}:6379/${var.redis_db}"
   }

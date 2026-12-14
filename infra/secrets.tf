@@ -24,7 +24,7 @@ resource "aws_ssm_parameter" "database_url" {
 }
 
 resource "aws_ssm_parameter" "encryption_key" {
-  name  = "${local.ssm_prefix}/VULNWATCH_KEY_ENCRYPTION_KEY"
+  name  = "${local.ssm_prefix}/ENCRYPTION_KEY"
   type  = "SecureString"
   value = random_bytes.encryption_key.base64
 }
@@ -43,8 +43,8 @@ resource "aws_ssm_parameter" "google_client_secret" {
 locals {
   # 컨테이너 secrets(name → SSM ARN). execution 역할의 ssm:GetParameters 범위도 이 셋이다
   secret_arns = {
-    DATABASE_URL                 = aws_ssm_parameter.database_url.arn
-    VULNWATCH_KEY_ENCRYPTION_KEY = aws_ssm_parameter.encryption_key.arn
-    GOOGLE_CLIENT_SECRET         = aws_ssm_parameter.google_client_secret.arn
+    DATABASE_URL         = aws_ssm_parameter.database_url.arn
+    ENCRYPTION_KEY       = aws_ssm_parameter.encryption_key.arn
+    GOOGLE_CLIENT_SECRET = aws_ssm_parameter.google_client_secret.arn
   }
 }

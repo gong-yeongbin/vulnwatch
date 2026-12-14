@@ -4,7 +4,7 @@ export const KEY_ROTATION_LOCK = Symbol('KEY_ROTATION_LOCK');
 export type StoredSigningKey = {
 	kid: string;
 	public_jwk: Record<string, unknown>;
-	// 개인 JWK. 저장소(adapter)가 VULNWATCH_KEY_ENCRYPTION_KEY로 암호화해 두고 꺼낼 때 푼다
+	// 개인 JWK. 저장소(adapter)가 ENCRYPTION_KEY로 암호화해 두고 꺼낼 때 푼다
 	private_jwk: Record<string, unknown>;
 	created_at: Date;
 	retired_at: Date | null;

@@ -13,7 +13,7 @@ function setup(publicUrl = 'http://localhost:3002') {
 		exchange: vi.fn<GoogleOidc['exchange']>(() => Promise.resolve('ID')),
 		verifyIdToken: vi.fn<GoogleOidc['verifyIdToken']>(() => Promise.resolve(PROFILE)),
 	} satisfies GoogleOidc;
-	const config = configOf({ VULNWATCH_PUBLIC_URL: publicUrl });
+	const config = configOf({ PUBLIC_URL: publicUrl });
 	const login = new GoogleLoginService(oidc, store, users, new SessionService(store, config), config);
 	return { store, users, oidc, login };
 }

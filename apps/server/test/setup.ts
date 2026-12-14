@@ -7,7 +7,7 @@ process.env.DATABASE_URL = TEST_DATABASE_URL;
 process.env.REDIS_URL = 'redis://localhost:6380/1';
 process.env.LOG_LEVEL ??= 'silent';
 // 인증(단계 4). 테스트 전용 값이다(실제 Google·운영 키가 아니다)
-process.env.VULNWATCH_PUBLIC_URL = 'http://localhost:3002';
-process.env.VULNWATCH_KEY_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+process.env.PUBLIC_URL = 'http://localhost:3002';
+process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
 process.env.GOOGLE_CLIENT_SECRET = 'test-secret';

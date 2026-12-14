@@ -1,5 +1,5 @@
 # var.domain을 mecross ALB에 얹는다. ALB와 443 리스너는 mecross 것이고, 여기서는 인증서 하나·host 규칙 하나·타겟 그룹 하나만 붙인다.
-# 인증서는 ALB와 같은 계정(A)에 있어야 하고, 검증 레코드는 위임받은 A의 존(dns.tf)에 쓴다
+# 인증서는 ALB와 같은 계정(A)에 있어야 하고, 검증 레코드는 호스팅 존이 있는 B(provider b)에 쓴다(dns.tf)
 
 resource "aws_acm_certificate" "this" {
   domain_name       = var.domain
@@ -16,8 +16,9 @@ locals {
 }
 
 resource "aws_route53_record" "acm_validation" {
+  provider        = aws.b
   for_each        = toset([var.domain])
-  zone_id         = aws_route53_zone.this.zone_id
+  zone_id         = data.aws_route53_zone.parent.zone_id
   name            = local.acm_validation[each.key].resource_record_name
   type            = local.acm_validation[each.key].resource_record_type
   ttl             = 60

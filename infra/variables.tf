@@ -23,9 +23,25 @@ variable "name" {
 }
 
 variable "domain" {
-  description = "서버 주소. Route 53 호스팅 존은 A에 새로 만들고, 상위 도메인(B)에서 이 이름으로 NS 위임을 한다. OAuth issuer·토큰 aud·Google 리디렉션 URI의 기준이다"
+  description = "서버 주소. OAuth issuer·토큰 aud·Google 리디렉션 URI의 기준이다. 레코드는 B의 parent_domain 존에 쓴다"
   type        = string
   default     = "vulnwatch.gong-yeongbin.com"
+
+  validation {
+    condition     = endswith(var.domain, ".${var.parent_domain}")
+    error_message = "domain은 parent_domain 아래의 이름이어야 한다."
+  }
+}
+
+variable "parent_domain" {
+  description = "Route 53 호스팅 존이 B 계정에 있는 상위 도메인"
+  type        = string
+  default     = "gong-yeongbin.com"
+}
+
+variable "b_profile" {
+  description = "B 계정(호스팅 존)의 AWS 프로필 이름. 로컬 프로필 이름이라 코드에 적지 않고 TF_VAR_b_profile로 넘긴다"
+  type        = string
 }
 
 variable "google_client_id" {
@@ -86,6 +102,7 @@ locals {
   public_url = "https://${var.domain}"
   # Postgres role·database 이름. 서비스 이름과 별개로 고정한다. munjigi가 role·database를 같은 이름(mecrosspro)으로 둔 것과 같은 방식
   db_name = "${var.project}1"
-  # SSM 경로. mecrosspro-terraform의 /mecrosspro/* 안에 둔다
-  ssm_prefix = "/${var.project}/${trimprefix(var.name, "${var.project}-")}/prod"
+  # SSM 경로. munjigi가 /mecrosspro/prod/…를 쓰는 것과 같은 모양으로 DB 이름(mecrosspro1)을 접두사로 쓴다.
+  # mecrosspro-terraform 역할의 /mecrosspro/* 범위 밖이다. 로컬 관리자 키로 apply하는 동안은 무관하고, 그 역할로 옮길 때 범위를 넓힌다
+  ssm_prefix = "/${local.db_name}/prod"
 }
