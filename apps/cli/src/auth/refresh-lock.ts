@@ -33,6 +33,9 @@ export async function withRefreshLock<T>(dir: string, waitUntil: number, fn: () 
 		const left = waitUntil - Date.now();
 		if (left <= 0) return 'busy';
 		await sleep(Math.min(POLL_MS, left));
+		// 깨어난 때 끝 시각이 지났으면 다시 잡지 않는다. 훅은 끝 시각에 이미 건너뜀으로 끝났을 수 있어,
+		// 그 뒤에 잡으면 아무도 기다리지 않는 재발급이 리프레시 토큰을 소모한다
+		if (Date.now() >= waitUntil) return 'busy';
 	}
 }
 
