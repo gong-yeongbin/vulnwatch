@@ -84,8 +84,8 @@ variable "a" {
 
 locals {
   public_url = "https://${var.domain}"
-  # Postgres role·database 이름. 하이픈이 없는 이름으로 바꾼다(식별자에 따옴표가 필요 없게)
-  db_name = replace(var.name, "-", "_")
+  # Postgres role·database 이름. 서비스 이름과 별개로 고정한다. munjigi가 role·database를 같은 이름(mecrosspro)으로 둔 것과 같은 방식
+  db_name = "${var.project}1"
   # SSM 경로. mecrosspro-terraform의 /mecrosspro/* 안에 둔다
   ssm_prefix = "/${var.project}/${trimprefix(var.name, "${var.project}-")}/prod"
 }
