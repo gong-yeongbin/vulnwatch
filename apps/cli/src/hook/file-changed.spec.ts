@@ -142,10 +142,10 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		const path = await cachePath(project, env(), home);
 		const bad = { verdict: 'vulnerable' as const, package: 'x', version: '1.0.0', id: 'GHSA-\u202ey\u0007', severity: null, fixed: null };
 		const evil = { ...bad, verdict: 'malicious' as const, package: 'evil', id: 'MAL-1' };
-		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: 'Bad_Name' }, evil], shown: new Set(), scannedAt: 0 });
+		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: '_bad_name' }, evil], shown: new Set(), scannedAt: 0 });
 		expect(context((await prompt()).json)).toEqual(['malicious evil@1.0.0 MAL-1\nvulnerable x@1.0.0 GHSA-y']);
 
-		await saveCache(path, { checked: new Set(), findings: [{ ...bad, package: 'Bad_Name' }], shown: new Set(), scannedAt: 0 });
+		await saveCache(path, { checked: new Set(), findings: [{ ...bad, package: '_bad_name' }], shown: new Set(), scannedAt: 0 });
 		expect((await prompt()).out).toEqual([]);
 	});
 

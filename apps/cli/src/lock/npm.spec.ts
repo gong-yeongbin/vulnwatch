@@ -44,7 +44,7 @@ describe('parseNpmLock', () => {
 				'': { name: 'root' },
 				'packages/app': { version: '1.0.0' },
 				'node_modules/app': { link: true, resolved: 'packages/app' },
-				'node_modules/Bad': { version: '1.0.0' },
+				'node_modules/_bad': { version: '1.0.0' },
 				'node_modules/no-version': {},
 				'node_modules/alias': { name: 'real-pkg', version: '2.0.0' },
 				'node_modules/ok': { version: '1.0.0' },
@@ -59,7 +59,7 @@ describe('parseNpmLock', () => {
 			],
 		});
 
-		const v1 = JSON.stringify({ lockfileVersion: 1, dependencies: { Bad: { version: '1.0.0' }, ok: { version: '1.0.0', dependencies: { inner: { version: '2.0.0' } } }, x: 1 } });
+		const v1 = JSON.stringify({ lockfileVersion: 1, dependencies: { _bad: { version: '1.0.0' }, ok: { version: '1.0.0', dependencies: { inner: { version: '2.0.0' } } }, x: 1 } });
 		expect(parseNpmLock(v1)).toEqual({ ok: true, packages: [{ name: 'ok', version: '1.0.0' }, { name: 'inner', version: '2.0.0' }] });
 	});
 

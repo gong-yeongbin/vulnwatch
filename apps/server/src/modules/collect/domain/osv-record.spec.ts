@@ -66,6 +66,52 @@ describe('toVulnerability', () => {
 		expect(toVulnerability({ ...base, affected: [npm('a', {})] })).toBeNull();
 	});
 
+	it('SEMVER 범위가 없으면 ECOSYSTEM 범위를 쓰고, 숫자만인 버전은 semver로 맞춘다(npm 버전은 semver다)', () => {
+		const eco = (events: object[]) => ({ ranges: [{ type: 'ECOSYSTEM', events }] });
+		const v = toVulnerability({
+			...base,
+			affected: [
+				// 실제 레코드 형태: GHSA-4w6r-5c2j-qf5f(nocodb), GHSA-3h52-269p-cp9r(next), GHSA-wq4c-wm6x-jw44(node-inspector)
+				npm('nocodb', eco([{ introduced: '0' }, { fixed: '2026.04.1' }])),
+				npm('next', eco([{ introduced: '13.0' }, { fixed: '14.2.30' }])),
+				npm('node-inspector', eco([{ introduced: '6.0' }])),
+				npm('qooxdoo', eco([{ introduced: '0' }, { last_affected: '1.3' }])),
+				npm('odd', eco([{ introduced: '1.0.0-beta.1' }, { fixed: 'v2' }])),
+			],
+		})!;
+
+		expect(v.ranges).toEqual([
+			{ package: 'nocodb', introduced: '0', fixed: '2026.4.1', last_affected: null, versions: [] },
+			{ package: 'next', introduced: '13.0.0', fixed: '14.2.30', last_affected: null, versions: [] },
+			{ package: 'node-inspector', introduced: '6.0.0', fixed: null, last_affected: null, versions: [] },
+			{ package: 'qooxdoo', introduced: '0', fixed: null, last_affected: '1.3.0', versions: [] },
+			// 숫자만이 아닌 값은 손대지 않는다(semver면 그대로 비교되고, 아니면 검사에서 "들지 않음")
+			{ package: 'odd', introduced: '1.0.0-beta.1', fixed: 'v2', last_affected: null, versions: [] },
+		]);
+	});
+
+	it('SEMVER와 ECOSYSTEM 범위가 같이 있으면 SEMVER만 쓴다(같은 범위가 두 번 들어가지 않게)', () => {
+		const v = toVulnerability({
+			...base,
+			affected: [
+				npm('a', {
+					ranges: [
+						{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '9.0' }] },
+						{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.2.0' }] },
+					],
+				}),
+			],
+		})!;
+
+		expect(v.ranges).toEqual([{ package: 'a', introduced: '0', fixed: '1.2.0', last_affected: null, versions: [] }]);
+	});
+
+	it('예전 패키지의 대문자 이름도 적재한다(GHSA-w5m8-5v9m-xhx5 Haraka 형태)', () => {
+		const v = toVulnerability({ ...base, affected: [npm('Haraka', { ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '3.1.2' }] }] })] })!;
+
+		expect(v.ranges.map((r) => r.package)).toEqual(['Haraka']);
+	});
+
 	it('이름이 틀린 패키지만 빼고 나머지는 남긴다. 별칭은 CVE·GHSA만 중복 없이', () => {
 		const v = toVulnerability({
 			...base,

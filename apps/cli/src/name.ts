@@ -1,6 +1,6 @@
-// npm에 새로 올릴 수 있는 패키지 이름 규칙. 서버(apps/server/src/common/npm/npm-name.ts)와 같은 규칙이다.
+// npm에서 설치할 수 있는 패키지 이름 규칙(예전 패키지의 대문자 이름 포함). 서버(apps/server/src/common/npm/npm-name.ts)와 같은 규칙이다.
 // CLI는 서버 코드를 가져오지 않으므로(서버 의존성 없는 단일 번들) 복사해 두고, 같은 입력으로 같은 판정인지 테스트로 맞춘다.
-const NAME = /^(?:@[a-z0-9-*~][a-z0-9-*._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+const NAME = /^(?:@[a-zA-Z0-9-*~][a-zA-Z0-9-*._~]*\/)?[a-zA-Z0-9-~][a-zA-Z0-9-._~]*$/;
 const MAX_LENGTH = 214;
 const RESERVED = new Set(['node_modules', 'favicon.ico']);
 

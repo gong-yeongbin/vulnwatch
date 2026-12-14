@@ -9,8 +9,15 @@ describe('isValidNpmName', () => {
 		expect(isValidNpmName('a'.repeat(214))).toBe(true);
 	});
 
-	it('대문자, 경로, 공백, 214자 초과, .·_로 시작, 예약 이름, 빈 이름은 거부한다 (T33)', () => {
-		expect(isValidNpmName('Lodash')).toBe(false);
+	it('규칙이 바뀌기 전에 올라간 대문자 이름도 받는다(지금도 설치되고 OSV에 신고가 있다)', () => {
+		expect(isValidNpmName('Haraka')).toBe(true);
+		expect(isValidNpmName('JSONStream')).toBe(true);
+		expect(isValidNpmName('Lodash')).toBe(true);
+	});
+
+	it('경로, 공백, 214자 초과, .·_로 시작, 예약 이름, 빈 이름, @ 없는 scope는 거부한다 (T33)', () => {
+		expect(isValidNpmName('novu/api')).toBe(false);
+		expect(isValidNpmName('@_wnpm/wnpm-cli')).toBe(false);
 		expect(isValidNpmName('../x')).toBe(false);
 		expect(isValidNpmName(' a')).toBe(false);
 		expect(isValidNpmName('bad name')).toBe(false);

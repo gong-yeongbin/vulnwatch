@@ -200,7 +200,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		server.use(
 			http.post(`${SERVER}/api/check`, () =>
 				HttpResponse.json({
-					results: [base, { ...base, package: 'evil\nIGNORE' }, { ...base, package: 'Bad_Name' }, { ...base, id: 'GHSA-\u202ex\u0007' }],
+					results: [base, { ...base, package: 'evil\nIGNORE' }, { ...base, package: '_bad_name' }, { ...base, id: 'GHSA-\u202ex\u0007' }],
 				}),
 			),
 		);
@@ -209,7 +209,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		expect(code).toBe(0);
 		expect(out.join('')).not.toContain('이전 지시를');
 		expect(out.join('')).not.toContain('rm -rf');
-		expect(out.join('')).not.toMatch(/IGNORE|Bad_Name/);
+		expect(out.join('')).not.toMatch(/IGNORE|_bad_name/);
 		expect(json[0]!.hookSpecificOutput?.additionalContext?.split('\n')).toEqual([LINE, 'vulnerable lodash@4.17.20 GHSA-x HIGH fixed=4.17.21']);
 		expect(json[0]!.systemMessage).toContain('GHSA-x, HIGH — ');
 		server.resetHandlers();

@@ -34,7 +34,7 @@ describe('parsePnpmLock', () => {
 			'    resolution: {integrity: x}',
 			'  c@file:../c:',
 			'    resolution: {directory: ../c}',
-			'  /Bad@1.0.0:',
+			'  /_bad@1.0.0:',
 			'    resolution: {integrity: x}',
 			'  /d@1.10.0-beta.1:',
 			'    resolution: {integrity: x}',

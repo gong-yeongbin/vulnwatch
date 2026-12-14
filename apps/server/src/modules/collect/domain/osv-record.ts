@@ -54,11 +54,36 @@ function toRanges(name: string, events: z.infer<typeof event>[]): AffectedRange[
 	return ranges;
 }
 
+// ECOSYSTEM 범위는 '13.0'·'2026.04.1'처럼 semver가 아닌 숫자 버전을 쓴다. npm 버전은 semver라서 숫자만인 값은
+// 세 자리로 채우고 앞의 0을 뗀다('13.0' → '13.0.0', '2026.04.1' → '2026.4.1'). 그 밖의 값은 그대로 둔다
+const NUMERIC = /^\d+(?:\.\d+){0,2}$/;
+function toSemver(value: string): string {
+	if (value === '0' || !NUMERIC.test(value)) return value;
+	const parts = value.split('.').map((part) => String(Number(part)));
+	while (parts.length < 3) parts.push('0');
+	return parts.join('.');
+}
+
+function ecosystemEvents(events: z.infer<typeof event>[]): z.infer<typeof event>[] {
+	return events.map((e) => ({
+		introduced: e.introduced === undefined ? undefined : toSemver(e.introduced),
+		fixed: e.fixed === undefined ? undefined : toSemver(e.fixed),
+		last_affected: e.last_affected === undefined ? undefined : toSemver(e.last_affected),
+	}));
+}
+
+// npm 영향 범위. SEMVER 범위를 쓰고, 없으면 ECOSYSTEM 범위를 쓴다(둘 다 쓰면 같은 범위가 두 번 들어간다)
+function npmRanges(name: string, ranges: z.infer<typeof affected>['ranges']): AffectedRange[] {
+	const semver = (ranges ?? []).filter((range) => range.type === 'SEMVER');
+	if (semver.length > 0) return semver.flatMap((range) => toRanges(name, range.events));
+	return (ranges ?? []).filter((range) => range.type === 'ECOSYSTEM').flatMap((range) => toRanges(name, ecosystemEvents(range.events)));
+}
+
 // 악성 신고도 OSV에 적힌 범위·버전을 그대로 둔다(특정 버전만 감염된 정상 패키지가 많다. chalk@5.6.1 등).
 // 범위·버전이 하나도 없는 악성 신고만 패키지 전체로 본다
 function toAffected(entry: z.infer<typeof affected>, malicious: boolean): AffectedRange[] {
 	const name = entry.package.name;
-	const ranges = (entry.ranges ?? []).filter((range) => range.type === 'SEMVER').flatMap((range) => toRanges(name, range.events));
+	const ranges = npmRanges(name, entry.ranges);
 	if (ranges.length > 0) return ranges;
 	if (entry.versions?.length) return [{ package: name, introduced: null, fixed: null, last_affected: null, versions: entry.versions }];
 	if (malicious) return [{ package: name, introduced: '0', fixed: null, last_affected: null, versions: [] }];

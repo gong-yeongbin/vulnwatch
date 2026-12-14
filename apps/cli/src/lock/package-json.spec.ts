@@ -18,7 +18,7 @@ describe('package.json 의존성 (T103 (7))', () => {
 				al: 'npm:real-pkg@^1.0.0',
 				as: 'npm:@scope/real@2',
 				an: 'npm:bare-alias',
-				Bad_Name: '1.0.0',
+				_bad_name: '1.0.0',
 				num: 3,
 			},
 			optionalDependencies: { o: '^1.0.0' },

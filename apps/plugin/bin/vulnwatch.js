@@ -7473,7 +7473,7 @@ function createTokenStore({ platform, homedir: homedir2, runner }) {
 import { parseArgs } from "node:util";
 
 // src/name.ts
-var NAME = /^(?:@[a-z0-9-*~][a-z0-9-*._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+var NAME = /^(?:@[a-zA-Z0-9-*~][a-zA-Z0-9-*._~]*\/)?[a-zA-Z0-9-~][a-zA-Z0-9-._~]*$/;
 var MAX_LENGTH = 214;
 var RESERVED = /* @__PURE__ */ new Set(["node_modules", "favicon.ico"]);
 function isValidNpmName(name) {
