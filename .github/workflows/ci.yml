@@ -53,6 +53,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm check-types
       - run: pnpm build
+      # 마켓플레이스는 git에 커밋된 번들(apps/plugin/bin/vulnwatch.js)을 그대로 설치한다. 방금 빌드한 번들과 다르거나 커밋되지 않았으면 실패시켜 오래된 번들이 배포되지 않게 한다
+      - name: 플러그인 번들 최신 확인
+        run: |
+          if [ -n "$(git status --porcelain -- apps/plugin/bin)" ]; then
+            git status --short -- apps/plugin/bin
+            echo "apps/plugin/bin/vulnwatch.js가 소스와 다르다. pnpm build 후 커밋한다"
+            exit 1
+          fi
       - run: pnpm db:deploy
       - run: pnpm test
       - run: pnpm --filter vulnwatch-server test:e2e

@@ -1,6 +1,6 @@
 import { isValidNpmName, type PackageRef } from '../name';
 
-export const DEFAULT_SERVER_URL = 'https://vulnwatch.example.invalid';
+export const DEFAULT_SERVER_URL = 'https://vulnwatch.gong-yeongbin.com';
 // 요청 하나를 기다리는 시간. 넘으면 검사를 건너뛴다(fail-open)
 export const REQUEST_TIMEOUT_MS = 5000;
 // 서버의 요청당 패키지 수 상한(apps/server check.dto.ts MAX_PACKAGES)

@@ -106,7 +106,8 @@ describe('checkPackages', () => {
 });
 
 describe('resolveServerUrl', () => {
-	it('기본은 https://vulnwatch.example.invalid, VULNWATCH_URL로 바꾼다', () => {
+	it('기본은 운영 주소 https://vulnwatch.gong-yeongbin.com, VULNWATCH_URL로 바꾼다', () => {
+		expect(DEFAULT_SERVER_URL).toBe('https://vulnwatch.gong-yeongbin.com');
 		expect(resolveServerUrl({})).toBe(DEFAULT_SERVER_URL);
 		expect(resolveServerUrl({ VULNWATCH_URL: 'https://staging.example/' })).toBe('https://staging.example');
 		expect(resolveServerUrl({ VULNWATCH_URL: 'http://localhost:3002' })).toBe('http://localhost:3002');

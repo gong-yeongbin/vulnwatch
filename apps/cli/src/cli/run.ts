@@ -19,7 +19,7 @@ export const HELP = `사용법: vulnwatch <명령>
   hook <이벤트>  Claude Code 훅이 부른다(${HOOK_EVENTS.join('|')}). 훅 입력 JSON을 stdin으로 받는다
 
 환경 변수:
-  VULNWATCH_URL   검사 서버 주소(기본 https://vulnwatch.example.invalid)`;
+  VULNWATCH_URL   검사 서버 주소(기본 https://vulnwatch.gong-yeongbin.com)`;
 
 // store·sleep·now는 테스트가 바꿔 끼운다(main.ts가 실제 값을 넣는다)
 export type Io = {

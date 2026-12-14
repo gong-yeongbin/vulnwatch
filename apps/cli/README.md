@@ -45,7 +45,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 
 | 이름 | 기본값 | 설명 |
 |---|---|---|
-| `VULNWATCH_URL` | `https://vulnwatch.example.invalid` | 검사 서버 주소(운영 도메인을 정하면 기본값을 바꾼다). https만, http는 localhost만(로컬 개발: `http://localhost:3002`). |
+| `VULNWATCH_URL` | `https://vulnwatch.gong-yeongbin.com` | 검사 서버 주소(기본값은 운영 서버). https만, http는 localhost만(로컬 개발: `http://localhost:3002`). |
 | `VULNWATCH_WARN_MALICIOUS` | `always` | 악성 경고 반복. `always`: 설치되어 있는 동안 프롬프트마다, `once`: 한 번만(지웠다가 다시 설치하면 다시). 그 밖의 값은 `always`. |
 | `VULNWATCH_WARN_VULNERABLE` | `once` | 취약 경고 반복. 값은 위와 같다(`always`면 프롬프트마다). 그 밖의 값은 `once`. |
 

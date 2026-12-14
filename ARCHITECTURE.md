@@ -14,7 +14,7 @@ Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ �
 
 | 구성 | 역할 |
 |---|---|
-| `apps/plugin` | 훅·슬래시 명령 정의. 코드는 없고 `bin/vulnwatch.js`(CLI 번들 복사본)를 부른다. |
+| `apps/plugin` | 훅·슬래시 명령 정의. 코드는 없고 `bin/vulnwatch.js`(CLI 번들 복사본, git에 커밋)를 부른다. |
 | `apps/cli` | 서버의 클라이언트. lock을 읽어 이름·버전만 서버에 보내고, 결과를 훅 출력으로 바꾼다. |
 | `apps/server` | 검사 서버이자 OAuth 인가 서버. OSV 데이터를 DB에 두고 판정한다. |
 
