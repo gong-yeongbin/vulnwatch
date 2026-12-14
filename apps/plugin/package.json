@@ -6,7 +6,7 @@
 	"license": "MIT",
 	"type": "module",
 	"scripts": {
-		"build": "node -e \"require('node:fs').cpSync('../cli/dist/vulnwatch.js', 'bin/vulnwatch.js')\""
+		"build": "node -e \"const fs = require('node:fs'); fs.cpSync('../cli/dist/vulnwatch.js', 'bin/vulnwatch.js'); fs.chmodSync('bin/vulnwatch.js', 0o755)\""
 	},
 	"devDependencies": {
 		"vulnwatch-cli": "workspace:*"
