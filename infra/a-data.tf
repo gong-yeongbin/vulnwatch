@@ -42,3 +42,8 @@ data "aws_elasticache_replication_group" "valkey" {
 data "aws_db_instance" "postgres" {
   db_instance_identifier = var.a.rds_id
 }
+
+# GitHub OIDC 공급자는 A에 이미 있다(mecross·munjigi가 만듦). 계정당 URL 하나라 만들지 않고 찾는다. 배포 역할의 trust에 쓴다
+data "aws_iam_openid_connect_provider" "github" {
+  url = "https://token.actions.githubusercontent.com"
+}

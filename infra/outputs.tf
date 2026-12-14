@@ -15,3 +15,8 @@ output "google_redirect_uri" {
 output "db_role_sql" {
   value = "CREATE ROLE ${local.db_name} LOGIN PASSWORD '<SSM ${local.ssm_prefix}/DATABASE_URL의 비밀번호>'; CREATE DATABASE ${local.db_name} OWNER ${local.db_name};"
 }
+
+# apply 뒤 이 값을 저장소 variable DEPLOY_ROLE_ARN에 넣는다(deploy.yml이 읽는다)
+output "deploy_role_arn" {
+  value = aws_iam_role.deploy.arn
+}

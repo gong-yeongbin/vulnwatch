@@ -39,6 +39,12 @@ variable "parent_domain" {
   default     = "gong-yeongbin.com"
 }
 
+variable "github_repo" {
+  description = "배포 역할을 assume할 수 있는 GitHub 저장소. OIDC sub가 불변 형식이라 이름 자리는 *로 두고 소유자 ID·저장소 ID에만 묶는다(gh api repos/<소유자>/<저장소> 의 owner.id, id)"
+  type        = string
+  default     = "*@20896639/*@1490932813"
+}
+
 variable "b_profile" {
   description = "B 계정(호스팅 존)의 AWS 프로필 이름. 로컬 프로필 이름이라 코드에 적지 않고 TF_VAR_b_profile로 넘긴다"
   type        = string
