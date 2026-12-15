@@ -214,6 +214,19 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect((await scan(undefined, '  /vulnwatch:scan 아무거나')).json[0]!.continue).toBe(false);
 		});
 
+		it('scan이 보인 결과는 보인 것으로 남겨 다음 프롬프트에 같은 취약 경고를 다시 내지 않는다(기본 once, 재사용한 결과도). always면 그대로 낸다', async () => {
+			const next = () => runHookCommand('user-prompt-submit', { cwd: project, prompt: 'hi', session_id: 's1' }, { home: join(root, 'home'), cache });
+			await scan();
+			expect((await next()).json).toEqual([]);
+			expect(await shown()).toEqual([LINE_1]);
+
+			// 5분 안이라 캐시 결과를 다시 보인 scan도 보인 것으로 남긴다
+			const path = await cachePath(project, { XDG_CACHE_HOME: cache }, join(root, 'home'));
+			await saveCache(path, { ...(await loadCache(path))!, shown: new Set() });
+			expect((await scan()).json[0]!.stopReason).toContain('reusing the results');
+			expect((await next()).json).toEqual([]);
+		});
+
 		it('결과에 경유하는 직접 의존(via)을 달아 낸다', async () => {
 			await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
 			const { json } = await scan();

@@ -8392,6 +8392,7 @@ async function scanCommand(server, dir, ctx) {
   if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_COOLDOWN_MS)) {
     const minutes = Math.floor((ctx.now() - cache.scannedAt) / 6e4);
     const note = `(scanned ${minutes < 1 ? "just now" : `${minutes} min ago`}, reusing the results)`;
+    if (markShown(cache, ctx.env)) await saveCache(path, cache);
     return ctx.out(commandOutput([scanSummary(cache.findings), note]));
   }
   const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
@@ -8404,8 +8405,14 @@ async function scanCommand(server, dir, ctx) {
   cache.findings = [];
   addFindings(cache, result.findings, lock.via);
   cache.scannedAt = ctx.now();
+  markShown(cache, ctx.env);
   await saveCache(path, cache);
   ctx.out(commandOutput([scanSummary(cache.findings)]));
+}
+function markShown(cache, env) {
+  const before = cache.shown.size;
+  for (const f of validFindings(cache.findings)) if (warnOnce(env, f.verdict)) cache.shown.add(findingKey(f));
+  return cache.shown.size > before;
 }
 function scanSummary(findings) {
   const shown = sortFindings(validFindings(findings));

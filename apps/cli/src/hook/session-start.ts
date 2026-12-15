@@ -147,6 +147,7 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_COOLDOWN_MS)) {
 		const minutes = Math.floor((ctx.now() - cache.scannedAt) / 60_000);
 		const note = `(scanned ${minutes < 1 ? 'just now' : `${minutes} min ago`}, reusing the results)`;
+		if (markShown(cache, ctx.env)) await saveCache(path, cache);
 		return ctx.out(commandOutput([scanSummary(cache.findings), note]));
 	}
 	const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
@@ -160,8 +161,16 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	cache.findings = [];
 	addFindings(cache, result.findings, lock.via);
 	cache.scannedAt = ctx.now();
+	markShown(cache, ctx.env);
 	await saveCache(path, cache);
 	ctx.out(commandOutput([scanSummary(cache.findings)]));
+}
+
+// scan은 결과 전부를 보이므로, once로 설정한 판정의 결과를 보인 것으로 남긴다(다음 프롬프트가 같은 경고를 다시 내지 않게). 새로 남겼으면 true
+function markShown(cache: Cache, env: HookContext['env']): boolean {
+	const before = cache.shown.size;
+	for (const f of validFindings(cache.findings)) if (warnOnce(env, f.verdict)) cache.shown.add(findingKey(f));
+	return cache.shown.size > before;
 }
 
 // 명령 출력용 결과(악성 먼저). 맨 앞 줄바꿈은 commandOutput이 붙이므로 findingsMessage의 것을 뺀다
