@@ -1,6 +1,6 @@
 import type { Finding } from '../api/client';
 import { clean, formatFinding } from '../cli/output';
-import { commandOutput, connectOutput, hyperlink, findingKey, findingsMessage, findingsOutput, loginOutput, skippedOutput, validFindings } from './output';
+import { commandOutput, connectOutput, unreachableOutput, hyperlink, findingKey, findingsMessage, findingsOutput, loginOutput, skippedOutput, validFindings } from './output';
 
 const finding = (extra: Partial<Finding> = {}): Finding => ({
 	verdict: 'vulnerable',
@@ -93,16 +93,19 @@ describe('훅 출력 (T99, T156)', () => {
 	});
 
 	it('건너뜀·로그인 안내는 systemMessage만. 로그인 안내는 글자에 링크를 건 한 줄(주소의 제어 문자 제거), 링크가 없으면 명령만 안내한다', () => {
-		expect(JSON.parse(skippedOutput())).toEqual({ systemMessage: '검사를 건너뛰었습니다' });
+		expect(JSON.parse(skippedOutput())).toEqual({ systemMessage: '\nScan skipped' });
 		const started = { url: 'https://v.example/device?user_code=BCDF-GHJK\u001b[2J', user_code: 'BCDF-GHJK', created: true };
 		const linked = '\u001b]8;;https://v.example/device?user_code=BCDF-GHJK[2J\u001b\\\u001b[1;4;36mvulnwatch needs authentication...\u001b[0m\u001b]8;;\u001b\\';
 		expect(hyperlink('a', 'https://x.example/\u0007')).toBe('\u001b]8;;https://x.example/\u001b\\a\u001b]8;;\u001b\\');
 		expect(JSON.parse(loginOutput(started))).toEqual({
-			systemMessage: `🔐 ${linked}`,
+			systemMessage: `\n🔐 ${linked}`,
 		});
-		expect(JSON.parse(connectOutput(started))).toEqual({ systemMessage: `🔐 ${linked}` });
-		expect(JSON.parse(loginOutput(null)).systemMessage).toBe('vulnwatch 로그인이 필요해 검사를 건너뛰었습니다. /vulnwatch:login으로 로그인하세요');
-		expect(JSON.parse(commandOutput(['a', 'b']))).toEqual({ decision: 'block', reason: 'a\nb' });
+		expect(JSON.parse(connectOutput(started))).toEqual({ systemMessage: `\n🔐 ${linked}` });
+		expect(JSON.parse(loginOutput(null)).systemMessage).toBe('\nvulnwatch login required; scan skipped. Run /vulnwatch:login to log in');
+		// 플러그인 명령은 막지 않고 멈춘다. 막으면(decision: block) 입력창에 명령이 남아 엔터마다 다시 실행된다
+		expect(JSON.parse(commandOutput(['a', 'b']))).toEqual({ continue: false, stopReason: '\na\nb' });
+		// 일반 프롬프트를 막는 안내는 그대로 막는다(다시 보내라고 안내하므로 입력창에 남아야 한다)
+		expect(JSON.parse(unreachableOutput('https://x.example'))).toMatchObject({ decision: 'block' });
 	});
 
 	it('서버가 준 지시문·제어 문자·잘못된 이름은 출력에 나오지 않는다 (T99)', () => {

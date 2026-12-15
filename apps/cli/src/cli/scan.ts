@@ -4,8 +4,8 @@ import { readLockFile } from '../lock';
 import { withVia } from '../lock/graph';
 import { formatFinding } from './output';
 
-export const SKIPPED_MESSAGE = '검사를 건너뛰었습니다';
-export const LOGIN_REQUIRED_MESSAGE = '로그인이 필요해 검사를 건너뛰었습니다. vulnwatch login으로 로그인하세요';
+export const SKIPPED_MESSAGE = 'Scan skipped';
+export const LOGIN_REQUIRED_MESSAGE = 'Login required; scan skipped. Run vulnwatch login to log in';
 
 export type Output = { out: (line: string) => void };
 // linked: 방금 훅 로그인 요청으로 토큰을 받았다(Session만 채운다)
@@ -22,7 +22,7 @@ const skip = (out: Output['out'], result: TokenResult) => {
 export async function scan(dir: string, serverUrl: string, { out }: Output, auth: Auth, timeoutMs?: number): Promise<number> {
 	const lock = await readLockFile(dir);
 	if (lock.status !== 'ok') {
-		out(lock.status === 'missing' ? `lock 파일이 없어 ${SKIPPED_MESSAGE}` : `${lock.file}을 읽지 못해 ${SKIPPED_MESSAGE}`);
+		out(lock.status === 'missing' ? `No lock file found. ${SKIPPED_MESSAGE}` : `Could not read ${lock.file}. ${SKIPPED_MESSAGE}`);
 		return 0;
 	}
 

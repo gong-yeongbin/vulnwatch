@@ -7488,7 +7488,7 @@ function resolveServerUrl(env) {
   const raw = env.VULNWATCH_URL || DEFAULT_SERVER_URL;
   const url = new URL(raw);
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("VULNWATCH_URL\uC740 https \uC8FC\uC18C\uC5EC\uC57C \uD55C\uB2E4(http\uB294 localhost\uB9CC)");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("VULNWATCH_URL must be an https URL (http is allowed only for localhost)");
   return url.origin;
 }
 async function checkPackages(packages, serverUrl, accessToken, timeoutMs = REQUEST_TIMEOUT_MS) {
@@ -7503,9 +7503,9 @@ async function checkPackages(packages, serverUrl, accessToken, timeoutMs = REQUE
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (response.status === 401) return { status: "unauthorized" };
-      if (!response.ok) return { status: "skipped", reason: `\uC11C\uBC84 \uC751\uB2F5 ${response.status}` };
+      if (!response.ok) return { status: "skipped", reason: `server responded ${response.status}` };
       const results = toFindings(await response.json());
-      if (!results) return { status: "skipped", reason: "\uC11C\uBC84 \uC751\uB2F5 \uD615\uC2DD\uC774 \uD2C0\uB838\uB2E4" };
+      if (!results) return { status: "skipped", reason: "unexpected response from the server" };
       findings.push(...results);
     } catch (error) {
       return { status: "skipped", reason: error.message };
@@ -8034,8 +8034,8 @@ async function readLockFile(dir) {
 }
 
 // src/cli/scan.ts
-var SKIPPED_MESSAGE = "\uAC80\uC0AC\uB97C \uAC74\uB108\uB6F0\uC5C8\uC2B5\uB2C8\uB2E4";
-var LOGIN_REQUIRED_MESSAGE = "\uB85C\uADF8\uC778\uC774 \uD544\uC694\uD574 \uAC80\uC0AC\uB97C \uAC74\uB108\uB6F0\uC5C8\uC2B5\uB2C8\uB2E4. vulnwatch login\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694";
+var SKIPPED_MESSAGE = "Scan skipped";
+var LOGIN_REQUIRED_MESSAGE = "Login required; scan skipped. Run vulnwatch login to log in";
 var skip = (out, result) => {
   out(result.kind === "login" ? LOGIN_REQUIRED_MESSAGE : SKIPPED_MESSAGE);
   return 0;
@@ -8043,7 +8043,7 @@ var skip = (out, result) => {
 async function scan(dir, serverUrl, { out }, auth, timeoutMs) {
   const lock = await readLockFile(dir);
   if (lock.status !== "ok") {
-    out(lock.status === "missing" ? `lock \uD30C\uC77C\uC774 \uC5C6\uC5B4 ${SKIPPED_MESSAGE}` : `${lock.file}\uC744 \uC77D\uC9C0 \uBABB\uD574 ${SKIPPED_MESSAGE}`);
+    out(lock.status === "missing" ? `No lock file found. ${SKIPPED_MESSAGE}` : `Could not read ${lock.file}. ${SKIPPED_MESSAGE}`);
     return 0;
   }
   const token = await auth.accessToken();
@@ -8112,21 +8112,23 @@ function findingsMessage(findings) {
   const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(", ");
   return ["", `${RED}\u26A0\uFE0F  vulnwatch: ${counts}${RESET}`, ...lines].join("\n");
 }
-var messageOutput = (message) => JSON.stringify({ systemMessage: message });
+var messageOutput = (message) => JSON.stringify({ systemMessage: `
+${message}` });
 var skippedOutput = () => messageOutput(SKIPPED_MESSAGE);
-var loginLinkLine = (started) => `\uB9C1\uD06C\uB97C \uD074\uB9AD\uD574 \uC2B9\uC778\uD558\uC138\uC694: ${clean(started.url)}`;
 var hyperlink = (text, url) => `\x1B]8;;${clean(url)}\x1B\\${text}\x1B]8;;\x1B\\`;
 var emphasize = (text) => `\x1B[1;4;36m${text}\x1B[0m`;
 var authLink = (started) => `\u{1F510} ${hyperlink(emphasize("vulnwatch needs authentication..."), started.url)}`;
-var loginOutput = (started) => messageOutput(started ? authLink(started) : "vulnwatch \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD574 \uAC80\uC0AC\uB97C \uAC74\uB108\uB6F0\uC5C8\uC2B5\uB2C8\uB2E4. /vulnwatch:login\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694");
+var loginOutput = (started) => messageOutput(started ? authLink(started) : "vulnwatch login required; scan skipped. Run /vulnwatch:login to log in");
 var connectOutput = (started) => messageOutput(authLink(started));
-var linkedOutput = () => messageOutput("vulnwatch\uC5D0 \uC5F0\uACB0\uD588\uC2B5\uB2C8\uB2E4");
-var connectBlockOutput = (started) => commandOutput([authLink(started)]);
-var unreachableOutput = (serverUrl) => commandOutput([
-  `vulnwatch \uC11C\uBC84(${clean(serverUrl)})\uC5D0 \uC5F0\uACB0\uD558\uC9C0 \uBABB\uD574 \uB85C\uADF8\uC778\uC744 \uC2DC\uC791\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uB124\uD2B8\uC6CC\uD06C\uC640 VULNWATCH_URL\uC744 \uD655\uC778\uD558\uC138\uC694.`,
-  "\uD504\uB86C\uD504\uD2B8\uB97C \uB2E4\uC2DC \uBCF4\uB0B4\uBA74 vulnwatch \uC5C6\uC774 \uC9C4\uD589\uD569\uB2C8\uB2E4(\uC774 \uC138\uC158\uC5D0\uC11C\uB294 \uB2E4\uC2DC \uB9C9\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4)."
+var linkedOutput = () => messageOutput("Connected to vulnwatch");
+var blockOutput = (lines) => JSON.stringify({ decision: "block", reason: lines.join("\n") });
+var connectBlockOutput = (started) => blockOutput([authLink(started)]);
+var unreachableOutput = (serverUrl) => blockOutput([
+  `Could not reach the vulnwatch server (${clean(serverUrl)}) to start login. Check your network and VULNWATCH_URL.`,
+  "Send the prompt again to continue without vulnwatch (it will not block again in this session)."
 ]);
-var commandOutput = (lines) => JSON.stringify({ decision: "block", reason: lines.join("\n") });
+var commandOutput = (lines) => JSON.stringify({ continue: false, stopReason: `
+${lines.join("\n")}` });
 
 // src/hook/check.ts
 var HOOK_BUDGET_MS = 8e3;
@@ -8280,19 +8282,18 @@ function toRef(name, value) {
 import { join as join7 } from "node:path";
 
 // src/cli/status.ts
-var NOT_LOGGED_IN_MESSAGE = "\uB85C\uADF8\uC778\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. vulnwatch login\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694";
+var NOT_LOGGED_IN_MESSAGE = "Not logged in. Run vulnwatch login to log in";
 async function status(serverUrl, store, { out, now }, notLoggedIn = NOT_LOGGED_IN_MESSAGE) {
-  out(`\uC11C\uBC84: ${serverUrl}`);
   const loaded = await store.load(serverUrl);
   if (!loaded) {
     out(notLoggedIn);
     return 1;
   }
   const { credentials, location } = loaded;
-  out(`\uACC4\uC815: ${clean(credentials.email ?? "(\uACC4\uC815 \uC815\uBCF4 \uC5C6\uC74C)")}`);
-  const expired = credentials.expires_at <= now() ? " (\uB9CC\uB8CC\uB428. \uB2E4\uC74C \uAC80\uC0AC \uB54C \uC7AC\uBC1C\uAE09\uC744 \uC2DC\uB3C4\uD569\uB2C8\uB2E4)" : "";
-  out(`\uC561\uC138\uC2A4 \uD1A0\uD070 \uB9CC\uB8CC: ${new Date(credentials.expires_at).toISOString()}${expired}`);
-  out(`\uC800\uC7A5 \uC704\uCE58: ${location === "keychain" ? "macOS \uD0A4\uCCB4\uC778" : store.filePath}`);
+  out(`Account: ${clean(credentials.email ?? "(no account info)")}`);
+  const expired = credentials.expires_at <= now() ? " (expired; will refresh on the next scan)" : "";
+  out(`Access token expires: ${new Date(credentials.expires_at).toISOString()}${expired}`);
+  out(`Stored in: ${location === "keychain" ? "macOS Keychain" : store.filePath}`);
   return 0;
 }
 
@@ -8396,7 +8397,7 @@ async function scanCommand(server, dir, ctx) {
   const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
   if (result.status === "login") {
     const started = await server.link.start().catch(() => null);
-    return ctx.out(commandOutput([started ? loginLinkLine(started) : "\uC11C\uBC84\uC5D0 \uB2FF\uC9C0 \uBABB\uD574 \uB85C\uADF8\uC778\uC744 \uC2DC\uC791\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694"]));
+    return ctx.out(commandOutput([started ? authLink(started) : "Could not reach the server to start login. Try again later"]));
   }
   if (result.status === "skipped") return ctx.out(commandOutput([SKIPPED_MESSAGE]));
   await syncToLock(cache, dir, lock.packages);
@@ -8414,18 +8415,18 @@ var sortFindings = (findings) => [...findings].sort((a, b) => Number(b.verdict =
 async function loginCommand(server, ctx) {
   const loaded = await server.store.load(server.url);
   if (loaded) {
-    ctx.out(commandOutput([`\uC774\uBBF8 vulnwatch\uC5D0 \uC5F0\uACB0\uB418\uC5B4 \uC788\uC2B5\uB2C8\uB2E4: ${clean(loaded.credentials.email ?? "(\uACC4\uC815 \uC815\uBCF4 \uC5C6\uC74C)")}`]));
+    ctx.out(commandOutput([`Already connected to vulnwatch: ${clean(loaded.credentials.email ?? "(no account info)")}`]));
     return;
   }
   const started = await server.link.start().catch(() => null);
   if (started) ctx.openUrl(started.url, server.url);
-  ctx.out(commandOutput([started ? loginLinkLine(started) : "\uC11C\uBC84\uC5D0 \uB2FF\uC9C0 \uBABB\uD574 \uB85C\uADF8\uC778\uC744 \uC2DC\uC791\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4. \uC7A0\uC2DC \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694"]));
+  ctx.out(commandOutput([started ? authLink(started) : "Could not reach the server to start login. Try again later"]));
 }
 async function statusCommand(server, ctx) {
   const lines = [];
-  await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, "\uB85C\uADF8\uC778\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. /vulnwatch:login\uC73C\uB85C \uB85C\uADF8\uC778\uD558\uC138\uC694");
+  await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, "Not logged in. Run /vulnwatch:login to log in");
   const pending = await server.link.pending();
-  if (!await server.store.load(server.url) && pending) lines.push(`\uC2B9\uC778\uC744 \uAE30\uB2E4\uB9AC\uB294 \uC911: ${loginLinkLine({ ...pending, created: false })}`);
+  if (!await server.store.load(server.url) && pending) lines.push(authLink({ ...pending, created: false }));
   ctx.out(commandOutput(lines));
 }
 
@@ -8483,7 +8484,7 @@ function parseHookInput(text) {
 }
 async function runHook(event, io, handle) {
   if (!isHookEvent(event)) {
-    io.err(`\uC54C \uC218 \uC5C6\uB294 \uD6C5 \uC774\uBCA4\uD2B8: ${event ?? "(\uC5C6\uC74C)"}. ${HOOK_EVENTS.join(", ")} \uC911 \uD558\uB098`);
+    io.err(`Unknown hook event: ${event ?? "(none)"}. Expected one of ${HOOK_EVENTS.join(", ")}`);
     return 0;
   }
   const input = parseHookInput(await io.stdin().catch(() => ""));
@@ -8515,9 +8516,9 @@ async function deviceLogin(serverUrl, { out, sleep: sleep3, now }) {
   const started = await postForm(serverUrl, "/oauth/device/code", { client_id: CLIENT_ID });
   const { device_code: deviceCode, user_code: userCode, verification_uri: uri, verification_uri_complete: complete, interval, expires_in: expiresIn } = started.body;
   if (started.status !== 200 || typeof deviceCode !== "string" || typeof userCode !== "string" || typeof uri !== "string") {
-    return fail(`\uB85C\uADF8\uC778\uC744 \uC2DC\uC791\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 (${oauthErrorOf(started)})`);
+    return fail(`Could not start login (${oauthErrorOf(started)})`);
   }
-  out(`\uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C ${clean(typeof complete === "string" ? complete : uri)} \uB97C \uC5F4\uACE0 \uCF54\uB4DC ${clean(userCode)} \uAC00 \uB9DE\uB294\uC9C0 \uD655\uC778\uD55C \uB4A4 \uC2B9\uC778\uD558\uC138\uC694`);
+  out(`Open ${clean(typeof complete === "string" ? complete : uri)} in your browser, check that the code is ${clean(userCode)}, and approve`);
   let intervalMs = (typeof interval === "number" ? interval : DEFAULT_INTERVAL_SEC) * 1e3;
   const deadline = now() + (typeof expiresIn === "number" ? expiresIn : DEFAULT_EXPIRES_SEC) * 1e3;
   while (now() < deadline) {
@@ -8525,7 +8526,7 @@ async function deviceLogin(serverUrl, { out, sleep: sleep3, now }) {
     const polled = await postForm(serverUrl, "/oauth/token", { grant_type: DEVICE_CODE_GRANT, device_code: deviceCode, client_id: CLIENT_ID });
     if (polled.status === 200) {
       const credentials = fromTokenResponse(polled.body, now());
-      return credentials ? { ok: true, credentials } : fail("\uC11C\uBC84 \uD1A0\uD070 \uC751\uB2F5 \uD615\uC2DD\uC774 \uD2C0\uB838\uC2B5\uB2C8\uB2E4");
+      return credentials ? { ok: true, credentials } : fail("Unexpected token response from the server");
     }
     const error = oauthErrorOf(polled);
     if (error === "authorization_pending") continue;
@@ -8533,11 +8534,11 @@ async function deviceLogin(serverUrl, { out, sleep: sleep3, now }) {
       intervalMs += SLOW_DOWN_STEP_MS;
       continue;
     }
-    if (error === "access_denied") return fail("\uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C \uB85C\uADF8\uC778\uC744 \uAC70\uBD80\uD588\uC2B5\uB2C8\uB2E4");
+    if (error === "access_denied") return fail("Login was denied in the browser");
     if (error === "expired_token") break;
-    return fail(`\uB85C\uADF8\uC778\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 (${error})`);
+    return fail(`Login failed (${error})`);
   }
-  return fail("\uCF54\uB4DC\uAC00 \uB9CC\uB8CC\uB410\uC2B5\uB2C8\uB2E4. vulnwatch login\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694");
+  return fail("The code expired. Run vulnwatch login again");
 }
 
 // src/cli/login.ts
@@ -8549,22 +8550,22 @@ async function login(serverUrl, store, deps, link2) {
   }
   const location = await store.save(serverUrl, result.credentials);
   await link2?.clear();
-  deps.out(`\uB85C\uADF8\uC778\uD588\uC2B5\uB2C8\uB2E4: ${clean(result.credentials.email ?? "(\uACC4\uC815 \uC815\uBCF4 \uC5C6\uC74C)")}`);
-  deps.out(`\uC800\uC7A5 \uC704\uCE58: ${location === "keychain" ? "macOS \uD0A4\uCCB4\uC778" : store.filePath}`);
+  deps.out(`Logged in: ${clean(result.credentials.email ?? "(no account info)")}`);
+  deps.out(`Stored in: ${location === "keychain" ? "macOS Keychain" : store.filePath}`);
   return 0;
 }
 
 // src/cli/run.ts
-var HELP = `\uC0AC\uC6A9\uBC95: vulnwatch <\uBA85\uB839>
+var HELP = `Usage: vulnwatch <command>
 
-\uBA85\uB839:
-  login          \uBE0C\uB77C\uC6B0\uC800\uB85C \uB85C\uADF8\uC778\uD55C\uB2E4(Device Flow). \uD1A0\uD070\uC740 macOS \uD0A4\uCCB4\uC778, \uC5C6\uC73C\uBA74 ~/.config/vulnwatch/credentials.json(\uAD8C\uD55C 600)
-  scan [\uD3F4\uB354]    lock \uD30C\uC77C(npm\xB7pnpm)\uC758 \uD328\uD0A4\uC9C0\uB97C \uAC80\uC0AC\uD55C\uB2E4(\uAE30\uBCF8: \uD604\uC7AC \uD3F4\uB354)
-  status         \uB85C\uADF8\uC778 \uC5EC\uBD80\xB7\uACC4\uC815\xB7\uD1A0\uD070 \uB9CC\uB8CC \uC2DC\uAC01\uC744 \uBCF8\uB2E4
-  hook <\uC774\uBCA4\uD2B8>  Claude Code \uD6C5\uC774 \uBD80\uB978\uB2E4(${HOOK_EVENTS.join("|")}). \uD6C5 \uC785\uB825 JSON\uC744 stdin\uC73C\uB85C \uBC1B\uB294\uB2E4
+Commands:
+  login          Log in through the browser (Device Flow). Tokens go to the macOS Keychain, or ~/.config/vulnwatch/credentials.json (mode 600)
+  scan [dir]     Scan packages in the lock file (npm, pnpm) (default: current folder)
+  status         Show login state, account and token expiry
+  hook <event>   Called by Claude Code hooks (${HOOK_EVENTS.join("|")}). Reads the hook input JSON from stdin
 
-\uD658\uACBD \uBCC0\uC218:
-  VULNWATCH_URL   \uAC80\uC0AC \uC11C\uBC84 \uC8FC\uC18C(\uAE30\uBCF8 https://vulnwatch.gong-yeongbin.com)`;
+Environment:
+  VULNWATCH_URL   Scan server URL (default https://vulnwatch.gong-yeongbin.com)`;
 async function run(argv, io) {
   let parsed;
   try {
@@ -8584,7 +8585,7 @@ async function run(argv, io) {
     return runHook(rest[0], io, (_event, target) => handleTarget(target, hookContext(io, deadline)));
   }
   if (command !== "login" && command !== "status" && command !== "scan") {
-    io.err(`\uC54C \uC218 \uC5C6\uB294 \uBA85\uB839: ${command}`);
+    io.err(`Unknown command: ${command}`);
     io.err(HELP);
     return 2;
   }

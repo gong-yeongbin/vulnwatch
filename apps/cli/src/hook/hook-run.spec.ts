@@ -77,7 +77,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 			expect(json).toHaveLength(1);
 			expect(Object.keys(json[0]!)).toEqual(['systemMessage']);
 			expect(json[0]!.systemMessage).toContain(HOOK_LOGIN);
-			expect(json[0]!.systemMessage).not.toMatch(/만료|임박/);
+			expect(json[0]!.systemMessage).not.toMatch(/expire|soon/i);
 		}
 		expect(checks()).toEqual([]);
 		server.resetHandlers();
@@ -155,7 +155,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		for (const [event, input] of eventInputs()) {
 			const { code, json } = await runHookCommand(event, input, opts());
 			expect(code).toBe(0);
-			expect(json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+			expect(json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		}
 		expect(await readCacheFile(join(root, 'cache'))).toEqual(before);
 		server.resetHandlers();
@@ -165,13 +165,13 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		server.use(http.post(`${SERVER}/oauth/token`, () => new HttpResponse(null, { status: 500 })));
 		const expired = new MemoryStore();
 		expired.entries.set(SERVER, { access_token: 'old', refresh_token: 'r', expires_at: 0, email: null });
-		expect((await runHookCommand('file-changed', eventInputs()[1]![1], opts(expired))).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+		expect((await runHookCommand('file-changed', eventInputs()[1]![1], opts(expired))).json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		server.resetHandlers();
 
 		for (const [event, input] of eventInputs()) {
 			const { code, json } = await runHookCommand(event, input, { ...opts(), env: { VULNWATCH_URL: 'http://vulnwatch.example' } });
 			expect(code).toBe(0);
-			expect(json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+			expect(json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		}
 	});
 
@@ -188,7 +188,7 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 			const { code, json } = await runHookCommand('file-changed', eventInputs()[1]![1], opts());
 			expect(Date.now() - started).toBeLessThan(HOOK_BUDGET_MS + 1000);
 			expect(code).toBe(0);
-			expect(json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+			expect(json).toEqual([{ systemMessage: '\nScan skipped' }]);
 			server.resetHandlers();
 		},
 		15_000,

@@ -43,7 +43,7 @@ export type HookIo = { stdin: () => Promise<string>; err: (line: string) => void
 // 깨진 입력·대상 아님이면 서버 호출 없이 출력 없음. handle은 대상이 있을 때만 부른다
 export async function runHook(event: string | undefined, io: HookIo, handle: (event: HookEvent, target: HookTarget) => Promise<void>): Promise<number> {
 	if (!isHookEvent(event)) {
-		io.err(`알 수 없는 훅 이벤트: ${event ?? '(없음)'}. ${HOOK_EVENTS.join(', ')} 중 하나`);
+		io.err(`Unknown hook event: ${event ?? '(none)'}. Expected one of ${HOOK_EVENTS.join(', ')}`);
 		return 0;
 	}
 	const input = parseHookInput(await io.stdin().catch(() => ''));

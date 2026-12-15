@@ -64,7 +64,7 @@ describe('deviceLogin (T90)', () => {
 		const { value, sleeps, lines } = deps();
 		const result = await deviceLogin(SERVER, value);
 
-		expect(lines).toEqual([`브라우저에서 ${DEVICE.verification_uri_complete} 를 열고 코드 BCDF-GHJK 가 맞는지 확인한 뒤 승인하세요`]);
+		expect(lines).toEqual([`Open ${DEVICE.verification_uri_complete} in your browser, check that the code is BCDF-GHJK, and approve`]);
 		expect(sleeps).toEqual([5000, 5000, 5000 + SLOW_DOWN_STEP_MS, 5000 + SLOW_DOWN_STEP_MS]);
 		expect(result).toEqual({ ok: true, credentials: fromTokenResponse(TOKENS, 20_000 + 10_000) });
 		expect(result.ok && result.credentials.email).toBe('dev@example.com');
@@ -73,35 +73,35 @@ describe('deviceLogin (T90)', () => {
 
 	it('access_denied·expired_token은 안내와 함께 실패', async () => {
 		polls = ['access_denied'];
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '브라우저에서 로그인을 거부했습니다' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'Login was denied in the browser' });
 		polls = ['expired_token'];
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '코드가 만료됐습니다. vulnwatch login을 다시 실행하세요' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'The code expired. Run vulnwatch login again' });
 	});
 
 	it('기기 코드 수명이 지나도록 승인하지 않으면 만료로 실패', async () => {
 		polls = ['authorization_pending'];
 		deviceResponse = () => HttpResponse.json({ ...DEVICE, verification_uri_complete: undefined, expires_in: 12, interval: undefined });
 		const { value, sleeps, lines } = deps();
-		expect(await deviceLogin(SERVER, value)).toMatchObject({ ok: false, message: expect.stringContaining('만료') as string });
+		expect(await deviceLogin(SERVER, value)).toMatchObject({ ok: false, message: expect.stringContaining('expired') as string });
 		expect(sleeps).toEqual([5000, 5000, 5000]);
 		expect(lines[0]).toContain(`${SERVER}/device `);
 	});
 
 	it('시작 실패·모르는 오류·연결 실패·형식이 틀린 토큰은 실패', async () => {
 		deviceResponse = () => HttpResponse.json({ error: 'invalid_client' }, { status: 401 });
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '로그인을 시작하지 못했습니다 (invalid_client)' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'Could not start login (invalid_client)' });
 		deviceResponse = () => new HttpResponse('nope', { status: 500 });
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '로그인을 시작하지 못했습니다 (http_500)' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'Could not start login (http_500)' });
 		deviceResponse = () => HttpResponse.json([1]);
 		expect(await deviceLogin(SERVER, deps().value)).toMatchObject({ ok: false });
 		deviceResponse = () => HttpResponse.error() as Response;
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '로그인을 시작하지 못했습니다 (network_error)' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'Could not start login (network_error)' });
 
 		deviceResponse = () => HttpResponse.json(DEVICE);
 		polls = ['invalid_grant'];
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '로그인하지 못했습니다 (invalid_grant)' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'Login failed (invalid_grant)' });
 		polls = [{ access_token: 'x' }];
-		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: '서버 토큰 응답 형식이 틀렸습니다' });
+		expect(await deviceLogin(SERVER, deps().value)).toEqual({ ok: false, message: 'Unexpected token response from the server' });
 	});
 
 	it('서버가 준 주소·코드의 제어 문자는 지운다', async () => {
@@ -109,7 +109,7 @@ describe('deviceLogin (T90)', () => {
 		deviceResponse = () => HttpResponse.json({ ...DEVICE, user_code: 'AB\nCD', verification_uri_complete: `${SERVER}/x\u001b[2J` });
 		const { value, lines } = deps();
 		await deviceLogin(SERVER, value);
-		expect(lines[0]).toBe(`브라우저에서 ${SERVER}/x[2J 를 열고 코드 ABCD 가 맞는지 확인한 뒤 승인하세요`);
+		expect(lines[0]).toBe(`Open ${SERVER}/x[2J in your browser, check that the code is ABCD, and approve`);
 	});
 });
 

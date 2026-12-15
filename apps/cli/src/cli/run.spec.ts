@@ -47,19 +47,19 @@ describe('login·status', () => {
 		expect(await run(['login'], value)).toBe(0);
 		expect(out[0]).toContain(`${SERVER}/device?user_code=BCDF-GHJK`);
 		expect(out[0]).toContain('BCDF-GHJK');
-		expect(out.slice(1)).toEqual(['로그인했습니다: dev@example.com', `저장 위치: ${store.filePath}`]);
+		expect(out.slice(1)).toEqual(['Logged in: dev@example.com', `Stored in: ${store.filePath}`]);
 		expect(store.entries.get(SERVER)).toEqual({ access_token: ACCESS, refresh_token: 'refresh-secret', expires_at: NOW + 3600_000, email: 'dev@example.com' });
 
 		const keychain = io(env, undefined, new MemoryStore('keychain'));
 		expect(await run(['login'], keychain.value)).toBe(0);
-		expect(keychain.out.at(-1)).toBe('저장 위치: macOS 키체인');
+		expect(keychain.out.at(-1)).toBe('Stored in: macOS Keychain');
 	});
 
 	it('login: 거부되면 안내를 stderr에 내고 종료 코드 1, 저장하지 않는다 (T90)', async () => {
 		poll = () => HttpResponse.json({ error: 'access_denied' }, { status: 400 });
 		const { value, err, store } = io(env);
 		expect(await run(['login'], value)).toBe(1);
-		expect(err).toEqual(['브라우저에서 로그인을 거부했습니다']);
+		expect(err).toEqual(['Login was denied in the browser']);
 		expect(store.saves).toBe(0);
 	});
 
@@ -68,20 +68,20 @@ describe('login·status', () => {
 		store.entries.set(SERVER, { access_token: ACCESS, refresh_token: 'refresh-secret', expires_at: NOW + 3600_000, email: 'dev@example.com' });
 		const loggedIn = io(env, undefined, store);
 		expect(await run(['status'], loggedIn.value)).toBe(0);
-		expect(loggedIn.out).toEqual([`서버: ${SERVER}`, '계정: dev@example.com', '액세스 토큰 만료: 2026-12-10T01:00:00.000Z', '저장 위치: macOS 키체인']);
+		expect(loggedIn.out).toEqual(['Account: dev@example.com', 'Access token expires: 2026-12-10T01:00:00.000Z', 'Stored in: macOS Keychain']);
 		expect(loggedIn.out.join('\n')).not.toContain(ACCESS);
 		expect(loggedIn.out.join('\n')).not.toContain('refresh-secret');
 
 		store.entries.set(SERVER, { access_token: ACCESS, refresh_token: 'r', expires_at: NOW, email: null });
 		const expired = io(env, undefined, store);
 		await run(['status'], expired.value);
-		expect(expired.out.slice(1, 3)).toEqual(['계정: (계정 정보 없음)', '액세스 토큰 만료: 2026-12-10T00:00:00.000Z (만료됨. 다음 검사 때 재발급을 시도합니다)']);
+		expect(expired.out.slice(0, 2)).toEqual(['Account: (no account info)', 'Access token expires: 2026-12-10T00:00:00.000Z (expired; will refresh on the next scan)']);
 	});
 
 	it('status: 로그인하지 않았으면 login 안내와 종료 코드 1 (T92)', async () => {
 		const { value, out } = io(env);
 		expect(await run(['status'], value)).toBe(1);
-		expect(out).toEqual([`서버: ${SERVER}`, NOT_LOGGED_IN_MESSAGE]);
+		expect(out).toEqual([NOT_LOGGED_IN_MESSAGE]);
 	});
 
 	it('login·status는 서버 주소가 잘못되면 종료 코드 1', async () => {
@@ -114,7 +114,7 @@ describe('run', () => {
 	it('알 수 없는 명령·옵션은 종료 코드 2', async () => {
 		const unknown = io();
 		expect(await run(['nope'], unknown.value)).toBe(2);
-		expect(unknown.err[0]).toBe('알 수 없는 명령: nope');
+		expect(unknown.err[0]).toBe('Unknown command: nope');
 
 		const badOption = io();
 		expect(await run(['scan', '--what'], badOption.value)).toBe(2);
@@ -124,7 +124,7 @@ describe('run', () => {
 		const dir = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-run-'));
 		const withArg = io();
 		expect(await run(['scan', dir], withArg.value)).toBe(0);
-		expect(withArg.out).toEqual([`lock 파일이 없어 ${SKIPPED_MESSAGE}`]);
+		expect(withArg.out).toEqual([`No lock file found. ${SKIPPED_MESSAGE}`]);
 
 		const inCwd = io({}, dir);
 		expect(await run(['scan'], inCwd.value)).toBe(0);

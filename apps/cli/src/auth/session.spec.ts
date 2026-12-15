@@ -153,7 +153,7 @@ describe('재발급 파일 잠금 (T167)', () => {
 			const { code, json } = await hookInstall(store);
 			expect(Date.now() - started).toBeLessThan(HOOK_BUDGET_MS + 1000);
 			expect(code).toBe(0);
-			expect(json).toEqual([{ systemMessage: SKIPPED_MESSAGE }]);
+			expect(json).toEqual([{ systemMessage: `\n${SKIPPED_MESSAGE}` }]);
 			expect(tokens).toEqual([]);
 		},
 		15_000,

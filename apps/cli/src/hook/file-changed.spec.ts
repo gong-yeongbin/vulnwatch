@@ -13,7 +13,7 @@ import { MAX_LOCK_BYTES } from '../io/safe-read';
 type Sent = { name: string; version?: string };
 const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' };
 const LINE = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
-const SKIPPED = [{ systemMessage: '검사를 건너뛰었습니다' }];
+const SKIPPED = [{ systemMessage: '\nScan skipped' }];
 
 describe('FileChanged 훅 (T103, T104)', () => {
 	let root: string;

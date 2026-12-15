@@ -10,7 +10,7 @@ import { checkOrNotify, checkWithin, type HookContext } from './check';
 import { SKIPPED_MESSAGE } from '../cli/scan';
 import { clean } from '../cli/output';
 import { status } from '../cli/status';
-import { commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsMessage, findingsOutput, linkedOutput, loginLinkLine, skippedOutput, validFindings } from './output';
+import { authLink, commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsMessage, findingsOutput, linkedOutput, skippedOutput, validFindings } from './output';
 
 // package.json의 이름@범위. 서버로 보내지 않고 캐시 (a)에 기록만 한다(이후 package.json 수정은 바뀐 항목만 검사)
 async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
@@ -80,7 +80,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 	await saveCache(path, cache);
 }
 
-// UserPromptSubmit. /vulnwatch:login·/vulnwatch:status·/vulnwatch:scan은 여기서 처리하고 프롬프트를 막는다(모델 차례 없음).
+// UserPromptSubmit. /vulnwatch:login·/vulnwatch:status·/vulnwatch:scan은 여기서 처리하고 멈춘다(continue: false, 모델 차례 없음).
 // 그 밖의 프롬프트: 캐시의 findings(지금 설치된 문제 패키지)를 매번 보인다(서버 호출 없음).
 // 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 미뤄 둔 세션 시작 검사를 하고 결과(없으면 연결 안내)를 내고,
 // 로그인 전이면 세션마다 처음 한 번 프롬프트를 막고 링크를 보인다(그 뒤로는 새 요청을 만들었을 때만 systemMessage, 이미 안내한 요청이면 조용히).
@@ -136,7 +136,7 @@ function pluginCommand(prompt: string): PluginCommand | null {
 	return match ? (match[1] as PluginCommand) : null;
 }
 
-// /vulnwatch:scan: cwd의 lock 전체를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 막은 프롬프트의 이유로 낸다(once 설정과 상관없이).
+// /vulnwatch:scan: cwd의 lock 전체를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 stopReason으로 낸다(once 설정과 상관없이).
 // 5분 안에 검사했고 lock이 그대로면 서버에 묻지 않고 캐시 결과를 낸다. 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
 async function scanCommand(server: Server, dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
@@ -152,7 +152,7 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
 	if (result.status === 'login') {
 		const started = await server.link.start().catch(() => null);
-		return ctx.out(commandOutput([started ? loginLinkLine(started) : '서버에 닿지 못해 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요']));
+		return ctx.out(commandOutput([started ? authLink(started) : 'Could not reach the server to start login. Try again later']));
 	}
 	if (result.status === 'skipped') return ctx.out(commandOutput([SKIPPED_MESSAGE]));
 
@@ -164,7 +164,7 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	ctx.out(commandOutput([scanSummary(cache.findings)]));
 }
 
-// 명령 출력용 결과(악성 먼저). findingsMessage의 맨 앞 줄바꿈은 훅 이름 뒤에 붙는 systemMessage용이라 뺀다
+// 명령 출력용 결과(악성 먼저). 맨 앞 줄바꿈은 commandOutput이 붙이므로 findingsMessage의 것을 뺀다
 function scanSummary(findings: Finding[]): string {
 	const shown = sortFindings(validFindings(findings));
 	return shown.length > 0 ? findingsMessage(shown).replace(/^\n/, '') : '✅ vulnwatch: no issues found';
@@ -177,18 +177,18 @@ const sortFindings = (findings: Finding[]): Finding[] => [...findings].sort((a, 
 async function loginCommand(server: Server, ctx: HookContext): Promise<void> {
 	const loaded = await server.store.load(server.url);
 	if (loaded) {
-		ctx.out(commandOutput([`이미 vulnwatch에 연결되어 있습니다: ${clean(loaded.credentials.email ?? '(계정 정보 없음)')}`]));
+		ctx.out(commandOutput([`Already connected to vulnwatch: ${clean(loaded.credentials.email ?? '(no account info)')}`]));
 		return;
 	}
 	const started = await server.link.start().catch(() => null);
 	if (started) ctx.openUrl(started.url, server.url);
-	ctx.out(commandOutput([started ? loginLinkLine(started) : '서버에 닿지 못해 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요']));
+	ctx.out(commandOutput([started ? authLink(started) : 'Could not reach the server to start login. Try again later']));
 }
 
 async function statusCommand(server: Server, ctx: HookContext): Promise<void> {
 	const lines: string[] = [];
-	await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, '로그인하지 않았습니다. /vulnwatch:login으로 로그인하세요');
+	await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, 'Not logged in. Run /vulnwatch:login to log in');
 	const pending = await server.link.pending();
-	if (!(await server.store.load(server.url)) && pending) lines.push(`승인을 기다리는 중: ${loginLinkLine({ ...pending, created: false })}`);
+	if (!(await server.store.load(server.url)) && pending) lines.push(authLink({ ...pending, created: false }));
 	ctx.out(commandOutput(lines));
 }

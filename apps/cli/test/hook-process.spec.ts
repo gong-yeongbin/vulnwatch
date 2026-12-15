@@ -60,7 +60,7 @@ describe('훅 프로세스 fail-open (T98)', () => {
 
 			expect(Date.now() - started).toBeLessThan(9000);
 			expect(code).toBe(0);
-			expect(stdout.trim().split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+			expect(stdout.trim().split('\n').map((line) => JSON.parse(line) as unknown)).toEqual([{ systemMessage: '\nScan skipped' }]);
 			expect(received).toEqual(['/api/check']);
 		},
 		15_000,

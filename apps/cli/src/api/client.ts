@@ -26,7 +26,7 @@ export function resolveServerUrl(env: Record<string, string | undefined>): strin
 	const raw = env.VULNWATCH_URL || DEFAULT_SERVER_URL;
 	const url = new URL(raw);
 	const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-	if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('VULNWATCH_URL은 https 주소여야 한다(http는 localhost만)');
+	if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) throw new Error('VULNWATCH_URL must be an https URL (http is allowed only for localhost)');
 	return url.origin;
 }
 
@@ -43,9 +43,9 @@ export async function checkPackages(packages: PackageRef[], serverUrl: string, a
 				signal: AbortSignal.timeout(timeoutMs),
 			});
 			if (response.status === 401) return { status: 'unauthorized' };
-			if (!response.ok) return { status: 'skipped', reason: `서버 응답 ${response.status}` };
+			if (!response.ok) return { status: 'skipped', reason: `server responded ${response.status}` };
 			const results = toFindings(await response.json());
-			if (!results) return { status: 'skipped', reason: '서버 응답 형식이 틀렸다' };
+			if (!results) return { status: 'skipped', reason: 'unexpected response from the server' };
 			findings.push(...results);
 		} catch (error) {
 			return { status: 'skipped', reason: (error as Error).message };

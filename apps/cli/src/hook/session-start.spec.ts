@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HOOK_LOGIN, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 import { findingsMessage } from './output';
@@ -104,9 +104,9 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect((await start()).out).toEqual([]);
 		// (6) 깨진 lock·크기 초과: 건너뜀 한 줄, 요청 없음, 캐시 그대로
 		await writeFile(join(project, 'package-lock.json'), '{');
-		expect((await start()).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+		expect((await start()).json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		await writeFile(join(project, 'package-lock.json'), Buffer.alloc(MAX_LOCK_BYTES + 1, 0x20));
-		expect((await start()).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+		expect((await start()).json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		expect(sent).toEqual([]);
 		expect(await readCacheFile(cache)).toEqual(after4);
 	});
@@ -175,7 +175,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 
 	it('서버 장애면 건너뜀 한 줄이고 캐시를 만들지 않는다', async () => {
 		server.use(http.post(`${SERVER}/api/check`, () => new HttpResponse(null, { status: 500 })));
-		expect((await start()).json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+		expect((await start()).json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		expect(await readCacheFile(cache)).toBeNull();
 	});
 
@@ -188,7 +188,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect(json).toHaveLength(1);
 			expect(Object.keys(json[0]!)).toEqual(['systemMessage']);
 			expect(json[0]!.systemMessage).toContain(HOOK_LOGIN);
-			expect(json[0]!.systemMessage).not.toMatch(/만료|임박/);
+			expect(json[0]!.systemMessage).not.toMatch(/expire|soon/i);
 		}
 		expect(sent).toEqual([]);
 	});
@@ -196,7 +196,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 	it('서버 주소가 잘못되면 stderr에 이유, stdout에 건너뜀 한 줄 (T98)', async () => {
 		const { code, json, err } = await start(undefined, { VULNWATCH_URL: 'http://vulnwatch.example' });
 		expect(code).toBe(0);
-		expect(json).toEqual([{ systemMessage: '검사를 건너뛰었습니다' }]);
+		expect(json).toEqual([{ systemMessage: '\nScan skipped' }]);
 		expect(err[0]).toContain('https');
 		expect(sent).toEqual([]);
 	});
@@ -208,16 +208,16 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		it('lock 전체를 검사해 결과 전부를 막은 프롬프트의 이유로 내고(맨 앞 줄바꿈 없이), 캐시 결과를 새로 쓴다', async () => {
 			const { code, json } = await scan();
 			expect(code).toBe(0);
-			expect(json).toEqual([{ decision: 'block', reason: findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]).slice(1) }]);
+			expect(json).toEqual([{ continue: false, stopReason: findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]) }]);
 			expect(sent.flat()).toHaveLength(2);
 			expect(await shown()).toEqual([LINE_1]);
-			expect((await scan(undefined, '  /vulnwatch:scan 아무거나')).json[0]!.decision).toBe('block');
+			expect((await scan(undefined, '  /vulnwatch:scan 아무거나')).json[0]!.continue).toBe(false);
 		});
 
 		it('결과에 경유하는 직접 의존(via)을 달아 낸다', async () => {
 			await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
 			const { json } = await scan();
-			expect(json[0]!.reason).toContain('🔸 Vulnerable lodash@4.17.20 · via a');
+			expect(json[0]!.stopReason).toContain('🔸 Vulnerable lodash@4.17.20 · via a');
 			expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
 		});
 
@@ -228,16 +228,16 @@ describe('SessionStart 훅 (T100, T156)', () => {
 
 			// 방금 검사: 요청 없음, 같은 결과에 안내 한 줄
 			sent.length = 0;
-			expect((await scan()).json).toEqual([{ decision: 'block', reason: `${first}\n(scanned just now, reusing the results)` }]);
+			expect((await scan()).json).toEqual([{ continue: false, stopReason: `\n${first}\n(scanned just now, reusing the results)` }]);
 			await age(2 * 60_000);
-			expect((await scan()).json[0]!.reason).toContain('(scanned 2 min ago, reusing the results)');
+			expect((await scan()).json[0]!.stopReason).toContain('(scanned 2 min ago, reusing the results)');
 			expect(sent).toEqual([]);
 
 			// 쿨다운이 지남, 시각이 미래: 다시 검사(시각을 갱신한다)
 			for (const ms of [SCAN_COOLDOWN_MS, -1000]) {
 				await age(ms);
 				sent.length = 0;
-				expect((await scan()).json).toEqual([{ decision: 'block', reason: first }]);
+				expect((await scan()).json).toEqual([{ continue: false, stopReason: `\n${first}` }]);
 				expect(sent.flat()).toHaveLength(2);
 			}
 			expect((await readCacheFile(cache))?.scannedAt).toBe(NOW);
@@ -252,24 +252,24 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		it('쿨다운으로 보인 캐시에 문제가 없으면 없다고 안내와 함께 낸다', async () => {
 			await writeLock({ a: '1.0.0' });
 			await scan();
-			expect((await scan()).json).toEqual([{ decision: 'block', reason: '✅ vulnwatch: no issues found\n(scanned just now, reusing the results)' }]);
+			expect((await scan()).json).toEqual([{ continue: false, stopReason: '\n✅ vulnwatch: no issues found\n(scanned just now, reusing the results)' }]);
 		});
 
 		it('문제가 없으면 없다고, lock이 없으면 없다고, 깨졌으면 건너뜀을 낸다', async () => {
 			await writeLock({ a: '1.0.0' });
-			expect((await scan()).json).toEqual([{ decision: 'block', reason: '✅ vulnwatch: no issues found' }]);
+			expect((await scan()).json).toEqual([{ continue: false, stopReason: '\n✅ vulnwatch: no issues found' }]);
 			await writeFile(join(project, 'package-lock.json'), '{');
-			expect((await scan()).json).toEqual([{ decision: 'block', reason: '검사를 건너뛰었습니다' }]);
+			expect((await scan()).json).toEqual([{ continue: false, stopReason: '\nScan skipped' }]);
 			await rm(join(project, 'package-lock.json'));
-			expect((await scan()).json).toEqual([{ decision: 'block', reason: 'vulnwatch: no lock file in this folder' }]);
+			expect((await scan()).json).toEqual([{ continue: false, stopReason: '\nvulnwatch: no lock file in this folder' }]);
 		});
 
 		it('로그인 전이면 링크를, 서버 장애면 건너뜀을 내고 캐시를 고치지 않는다', async () => {
-			expect((await scan(new MemoryStore())).json).toEqual([{ decision: 'block', reason: LOGIN_LINK }]);
+			expect((await scan(new MemoryStore())).json).toEqual([{ continue: false, stopReason: `\n${HOOK_LOGIN}` }]);
 			server.use(http.post(`${SERVER}/oauth/device/code`, () => new HttpResponse(null, { status: 500 })));
-			expect((await scan(new MemoryStore())).json[0]!.reason).toContain('서버에 닿지 못해');
+			expect((await scan(new MemoryStore())).json[0]!.stopReason).toContain('Could not reach the server');
 			server.use(http.post(`${SERVER}/api/check`, () => new HttpResponse(null, { status: 500 })));
-			expect((await scan()).json).toEqual([{ decision: 'block', reason: '검사를 건너뛰었습니다' }]);
+			expect((await scan()).json).toEqual([{ continue: false, stopReason: '\nScan skipped' }]);
 			expect(await readCacheFile(cache)).toBeNull();
 		});
 	});

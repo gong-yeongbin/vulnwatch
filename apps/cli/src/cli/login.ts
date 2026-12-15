@@ -12,7 +12,7 @@ export async function login(serverUrl: string, store: TokenStore, deps: LoginDep
 	}
 	const location = await store.save(serverUrl, result.credentials);
 	await link?.clear();
-	deps.out(`로그인했습니다: ${clean(result.credentials.email ?? '(계정 정보 없음)')}`);
-	deps.out(`저장 위치: ${location === 'keychain' ? 'macOS 키체인' : store.filePath}`);
+	deps.out(`Logged in: ${clean(result.credentials.email ?? '(no account info)')}`);
+	deps.out(`Stored in: ${location === 'keychain' ? 'macOS Keychain' : store.filePath}`);
 	return 0;
 }

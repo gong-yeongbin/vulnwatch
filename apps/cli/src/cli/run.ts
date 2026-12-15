@@ -10,16 +10,16 @@ import { login } from './login';
 import { scan, SKIPPED_MESSAGE } from './scan';
 import { status } from './status';
 
-export const HELP = `사용법: vulnwatch <명령>
+export const HELP = `Usage: vulnwatch <command>
 
-명령:
-  login          브라우저로 로그인한다(Device Flow). 토큰은 macOS 키체인, 없으면 ~/.config/vulnwatch/credentials.json(권한 600)
-  scan [폴더]    lock 파일(npm·pnpm)의 패키지를 검사한다(기본: 현재 폴더)
-  status         로그인 여부·계정·토큰 만료 시각을 본다
-  hook <이벤트>  Claude Code 훅이 부른다(${HOOK_EVENTS.join('|')}). 훅 입력 JSON을 stdin으로 받는다
+Commands:
+  login          Log in through the browser (Device Flow). Tokens go to the macOS Keychain, or ~/.config/vulnwatch/credentials.json (mode 600)
+  scan [dir]     Scan packages in the lock file (npm, pnpm) (default: current folder)
+  status         Show login state, account and token expiry
+  hook <event>   Called by Claude Code hooks (${HOOK_EVENTS.join('|')}). Reads the hook input JSON from stdin
 
-환경 변수:
-  VULNWATCH_URL   검사 서버 주소(기본 https://vulnwatch.gong-yeongbin.com)`;
+Environment:
+  VULNWATCH_URL   Scan server URL (default https://vulnwatch.gong-yeongbin.com)`;
 
 // store·sleep·now는 테스트가 바꿔 끼운다(main.ts가 실제 값을 넣는다)
 export type Io = {
@@ -60,7 +60,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
 		return runHook(rest[0], io, (_event, target) => handleTarget(target, hookContext(io, deadline)));
 	}
 	if (command !== 'login' && command !== 'status' && command !== 'scan') {
-		io.err(`알 수 없는 명령: ${command}`);
+		io.err(`Unknown command: ${command}`);
 		io.err(HELP);
 		return 2;
 	}

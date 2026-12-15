@@ -65,7 +65,7 @@ describe('scan', () => {
 		expect(await run(project)).toEqual({ code: 0, lines: [] });
 	});
 
-	it('서버가 응답하지 않으면 "검사를 건너뛰었습니다" 한 줄, 종료 코드 0 (T62)', async () => {
+	it('서버가 응답하지 않으면 "Scan skipped" 한 줄, 종료 코드 0 (T62)', async () => {
 		respond = () => HttpResponse.error() as Response;
 		expect(await run(project)).toEqual({ code: 0, lines: [SKIPPED_MESSAGE] });
 	});
@@ -88,9 +88,9 @@ describe('scan', () => {
 
 	it('lock이 없거나 깨졌으면 건너뛴다는 한 줄', async () => {
 		const empty = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-empty-'));
-		expect((await run(empty)).lines).toEqual([`lock 파일이 없어 ${SKIPPED_MESSAGE}`]);
+		expect((await run(empty)).lines).toEqual([`No lock file found. ${SKIPPED_MESSAGE}`]);
 		await writeFile(join(empty, 'package-lock.json'), '{');
-		expect((await run(empty)).lines).toEqual([`package-lock.json을 읽지 못해 ${SKIPPED_MESSAGE}`]);
+		expect((await run(empty)).lines).toEqual([`Could not read package-lock.json. ${SKIPPED_MESSAGE}`]);
 		await rm(empty, { recursive: true, force: true });
 		expect(sent).toEqual([]);
 	});

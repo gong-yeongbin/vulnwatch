@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { DEVICE_CODE, HOOK_LOGIN, LOGIN_LINK, lockText, loggedIn, NOW, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HOOK_LOGIN, lockText, loggedIn, NOW, runHookCommand, SERVER } from '../../test/hook-harness';
 import { MemoryStore } from '../../test/memory-store';
 import { login } from '../cli/login';
 import { Link } from './link';
@@ -166,7 +166,7 @@ describe('훅: 로그인 링크 흐름', () => {
 	it('로그인 전 세션 시작: 요청을 만들고 링크를 안내한다', async () => {
 		const dir = await project({ evil: '1.0.0' });
 		const { json } = await runHookCommand('session-start', { cwd: dir }, { home, cache, store: new MemoryStore() });
-		expect(json).toEqual([{ systemMessage: HOOK_LOGIN }]);
+		expect(json).toEqual([{ systemMessage: `\n${HOOK_LOGIN}` }]);
 		expect(issued).toBe(1);
 	});
 
@@ -188,7 +188,7 @@ describe('훅: 로그인 링크 흐름', () => {
 
 		now = NOW + 300_000;
 		await writeFile(pendingFile(), JSON.stringify({ [SERVER]: { ...(await readPending())[SERVER], expires_at: NOW - 1 } }));
-		expect((await prompt(store)).json).toEqual([{ systemMessage: HOOK_LOGIN }]);
+		expect((await prompt(store)).json).toEqual([{ systemMessage: `\n${HOOK_LOGIN}` }]);
 		expect(issued).toBe(2);
 		// 새 세션은 기다리던 요청(이미 만든 링크)으로 다시 한 번 막는다
 		expect((await prompt(store, '안녕', home, 's2')).json).toEqual([connectBlock]);
@@ -197,7 +197,7 @@ describe('훅: 로그인 링크 흐름', () => {
 
 	it('/vulnwatch:login: 브라우저를 열 수 없는 환경이어도 링크는 안내한다', async () => {
 		const { json, opened } = await runHookCommand('user-prompt-submit', { cwd: home, prompt: '/vulnwatch:login', session_id: 's1' }, { home, cache, store: new MemoryStore(), canOpen: false });
-		expect(json).toEqual([{ decision: 'block', reason: LOGIN_LINK }]);
+		expect(json).toEqual([{ continue: false, stopReason: `\n${HOOK_LOGIN}` }]);
 		expect(opened).toEqual([]);
 	});
 
@@ -207,7 +207,7 @@ describe('훅: 로그인 링크 흐름', () => {
 		const notice = [
 			{
 				decision: 'block',
-				reason: `vulnwatch 서버(${SERVER})에 연결하지 못해 로그인을 시작하지 못했습니다. 네트워크와 VULNWATCH_URL을 확인하세요.\n프롬프트를 다시 보내면 vulnwatch 없이 진행합니다(이 세션에서는 다시 막지 않습니다).`,
+				reason: `Could not reach the vulnwatch server (${SERVER}) to start login. Check your network and VULNWATCH_URL.\nSend the prompt again to continue without vulnwatch (it will not block again in this session).`,
 			},
 		];
 		expect((await prompt(store)).json).toEqual(notice);
@@ -234,7 +234,7 @@ describe('훅: 로그인 링크 흐름', () => {
 	it('UserPromptSubmit: 승인됐고 lock이 없으면 연결 안내만 낸다', async () => {
 		await new Link(SERVER, home, () => now).start();
 		tokenResponse = () => HttpResponse.json(TOKENS);
-		expect((await prompt(new MemoryStore())).json).toEqual([{ systemMessage: 'vulnwatch에 연결했습니다' }]);
+		expect((await prompt(new MemoryStore())).json).toEqual([{ systemMessage: '\nConnected to vulnwatch' }]);
 	});
 
 	it('UserPromptSubmit: 이미 토큰이 있으면 서버 호출 없이 아무것도 내지 않는다. 서버 주소가 잘못됐으면 건너뛴다', async () => {
@@ -246,7 +246,7 @@ describe('훅: 로그인 링크 흐름', () => {
 
 	it('/vulnwatch:login: 로그인 전이면 프롬프트를 막고 링크를 낸다(유효하면 같은 링크). 이미 로그인했으면 계정만, 서버 장애면 다시 시도 안내', async () => {
 		const store = new MemoryStore();
-		const block = { decision: 'block', reason: LOGIN_LINK };
+		const block = { continue: false, stopReason: `\n${HOOK_LOGIN}` };
 		const opened = await prompt(store, '/vulnwatch:login');
 		expect(opened.json).toEqual([block]);
 		expect(opened.opened).toEqual([DEVICE_CODE.verification_uri_complete]);
@@ -255,28 +255,28 @@ describe('훅: 로그인 링크 흐름', () => {
 
 		const logged = loggedIn();
 		logged.entries.set(SERVER, { ...logged.entries.get(SERVER)!, email: 'dev@example.com' });
-		expect((await prompt(logged, '/vulnwatch:login')).json).toEqual([{ decision: 'block', reason: '이미 vulnwatch에 연결되어 있습니다: dev@example.com' }]);
-		expect((await prompt(loggedIn(), '/vulnwatch:login')).json[0]!).toMatchObject({ reason: '이미 vulnwatch에 연결되어 있습니다: (계정 정보 없음)' });
+		expect((await prompt(logged, '/vulnwatch:login')).json).toEqual([{ continue: false, stopReason: '\nAlready connected to vulnwatch: dev@example.com' }]);
+		expect((await prompt(loggedIn(), '/vulnwatch:login')).json[0]!).toMatchObject({ stopReason: '\nAlready connected to vulnwatch: (no account info)' });
 
 		await new Link(SERVER, home, () => now).clear();
 		server.use(http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.error()));
 		const failed = await prompt(store, '/vulnwatch:login');
-		expect(failed.json).toEqual([{ decision: 'block', reason: '서버에 닿지 못해 로그인을 시작하지 못했습니다. 잠시 뒤 다시 시도하세요' }]);
+		expect(failed.json).toEqual([{ continue: false, stopReason: '\nCould not reach the server to start login. Try again later' }]);
 		expect(failed.opened).toEqual([]);
 	});
 
 	it('/vulnwatch:status: 로그인 상태를 막은 프롬프트의 이유로 낸다. 로그인 전이고 요청이 있으면 그 링크도', async () => {
 		const logged = (await prompt(loggedIn(), '/vulnwatch:status')).json[0]!;
-		expect(logged).toMatchObject({ decision: 'block' });
-		expect(logged.reason).toContain(`서버: ${SERVER}`);
-		expect(logged.reason).toContain('계정:');
+		expect(logged).toMatchObject({ continue: false });
+		expect(logged.stopReason).not.toContain('Server:');
+		expect(logged.stopReason).toContain('Account:');
 
 		const store = new MemoryStore();
-		const before = (await prompt(store, '/vulnwatch:status')).json[0]!.reason;
-		expect(before).toContain('로그인하지 않았습니다. /vulnwatch:login으로 로그인하세요');
-		expect(before).not.toContain('승인을 기다리는 중');
+		const before = (await prompt(store, '/vulnwatch:status')).json[0]!.stopReason;
+		expect(before).toContain('Not logged in. Run /vulnwatch:login to log in');
+		expect(before).not.toContain('vulnwatch needs authentication');
 		await new Link(SERVER, home, () => now).start();
-		expect((await prompt(store, '/vulnwatch:status')).json[0]!.reason).toContain(`승인을 기다리는 중: ${LOGIN_LINK}`);
+		expect((await prompt(store, '/vulnwatch:status')).json[0]!.stopReason).toContain(HOOK_LOGIN);
 		// 명령이 아닌 프롬프트는 로그인 안내 흐름으로 간다
 		expect((await prompt(store, '/vulnwatch:statusx')).json).toEqual([connectBlock]);
 	});

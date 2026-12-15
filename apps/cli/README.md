@@ -14,7 +14,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 - `vulnwatch login`: Device Flow로 로그인한다. 주소와 코드를 출력하고, 브라우저에서 Google 로그인 → 승인할 때까지 폴링한다(`slow_down`이면 간격 +5초).
   OAuth 요청은 User-Agent `vulnwatch-cli (<OS> <CPU>; Node <버전>)`를 보낸다. 서버 승인 화면의 기기 정보로 보이고, 호스트 이름·사용자 이름은 보내지 않는다(`src/auth/oauth.ts`).
   거부·만료면 안내를 내고 종료 코드 1.
-- `vulnwatch status`: 서버 주소, 계정, 액세스 토큰 만료 시각, 저장 위치를 낸다(토큰 원문은 내지 않는다). 로그인하지 않았으면 종료 코드 1.
+- `vulnwatch status`: 계정, 액세스 토큰 만료 시각, 저장 위치를 낸다(토큰 원문은 내지 않는다). 로그인하지 않았으면 종료 코드 1.
 - `scan`은 토큰이 만료 60초 전이면 미리 재발급하고, 401이면 재발급 뒤 한 번만 다시 보낸다. 그래도 안 되면 `login` 안내를 내고 건너뛴다(종료 코드 0).
   재발급은 `~/.config/vulnwatch/refresh.lock` 파일 잠금 안에서 한다(키체인을 써도 같은 위치, 15초보다 오래된 잠금은 지운다). 다른 프로세스가 재발급 중이면 최대 8초 기다리고, 넘으면 건너뛴다.
 - `vulnwatch hook <session-start|user-prompt-submit|file-changed>`: Claude Code 훅(`apps/plugin/hooks/hooks.json`)이 부른다. 훅 입력 JSON을 stdin으로 받는다.
@@ -22,7 +22,7 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   - 훅 로그인: 토큰이 없으면 훅이 Device Flow 요청을 만들어 로그인 링크(`verification_uri_complete`, 코드 포함)를 안내하고 기다리지 않는다.
     요청은 서버 주소별로 `~/.config/vulnwatch/pending.json`(폴더 700, 파일 600)에 기기 코드·사용자 코드·링크·만료 시각만 둔다(`src/auth/link.ts`).
     다음 훅이 토큰이 없을 때 그 기기 코드로 토큰을 한 번 받아 본다(폴링 대신 훅마다 한 번, 승인 전·`slow_down`이면 그냥 넘어간다). `login`으로 로그인하면 요청을 버린다.
-  - UserPromptSubmit(모든 프롬프트): 캐시 `findings`(지금 설치된 문제 패키지)를 매번 낸다(서버 호출 없음, 없으면 출력 없음, 악성 먼저. 캐시에서 읽으므로 이름 규칙을 다시 거른다). 지우거나 고칠 때까지 악성은 프롬프트마다, 취약은 한 번만 보인다(판정별로 `VULNWATCH_WARN_MALICIOUS=once`·`VULNWATCH_WARN_VULNERABLE=always`로 바꾼다, 보인 결과 키는 캐시 `shown`). 승인되어 토큰을 처음 받았으면 미뤄 둔 SessionStart 검사를 하고 결과를 낸다(결과가 없으면 "vulnwatch에 연결했습니다"),
+  - UserPromptSubmit(모든 프롬프트): 캐시 `findings`(지금 설치된 문제 패키지)를 매번 낸다(서버 호출 없음, 없으면 출력 없음, 악성 먼저. 캐시에서 읽으므로 이름 규칙을 다시 거른다). 지우거나 고칠 때까지 악성은 프롬프트마다, 취약은 한 번만 보인다(판정별로 `VULNWATCH_WARN_MALICIOUS=once`·`VULNWATCH_WARN_VULNERABLE=always`로 바꾼다, 보인 결과 키는 캐시 `shown`). 승인되어 토큰을 처음 받았으면 미뤄 둔 SessionStart 검사를 하고 결과를 낸다(결과가 없으면 "Connected to vulnwatch"),
     로그인 전이면 세션(`session_id`)마다 처음 한 번 프롬프트를 막고(`decision: block`) 링크를 안내한다(브라우저는 열지 않는다). 훅 안내는 주소 대신 "vulnwatch needs authentication..." 글자에 링크를 걸고(OSC 8 터미널 하이퍼링크), 한 줄만 낸다. 지원하지 않는 터미널은 `/vulnwatch:login`(주소 표시·브라우저 열기)을 쓴다. 그 뒤로는 요청이 없거나 만료돼 새로 만들었을 때만 `systemMessage`로 안내하고,
     이미 안내한 요청이면 조용히 넘어간다(플러그인 설치 직후에는 SessionStart가 불리지 않아 첫 프롬프트가 안내한다). `systemMessage`는 평소 화면에 잘 보이지 않아(Ctrl+O 기록 화면) 처음 안내는 막아서 보인다.
     서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다. 세션 기록은 서버 주소별로 마지막에 알린 세션 ID만 `~/.config/vulnwatch/login.json`·`unreachable.json`에 둔다.

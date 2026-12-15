@@ -15,7 +15,6 @@ export const DEVICE_CODE = {
 	expires_in: 300,
 	interval: 5,
 };
-export const LOGIN_LINK = `링크를 클릭해 승인하세요: ${DEVICE_CODE.verification_uri_complete}`;
 // 훅 안내(systemMessage·첫 프롬프트 차단) 한 줄: 글자에 링크를 건다
 export const HOOK_LOGIN = `🔐 \u001b]8;;${DEVICE_CODE.verification_uri_complete}\u001b\\\u001b[1;4;36mvulnwatch needs authentication...\u001b[0m\u001b]8;;\u001b\\`;
 
@@ -52,6 +51,8 @@ export type HookJson = {
 	systemMessage?: string;
 	decision?: string;
 	reason?: string;
+	continue?: boolean;
+	stopReason?: string;
 	hookSpecificOutput?: { hookEventName: string; additionalContext?: string; permissionDecision?: string; permissionDecisionReason?: string };
 };
 
