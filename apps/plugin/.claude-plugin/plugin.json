@@ -1,5 +1,5 @@
 {
 	"name": "vulnwatch",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"description": "JS dependency security check: on session start and package.json or lock file changes, sends only package names and versions to the vulnwatch server and warns about malicious or vulnerable packages (it never blocks installs). After installing, log in with /vulnwatch:login."
 }
