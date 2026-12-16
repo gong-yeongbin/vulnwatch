@@ -208,3 +208,120 @@ describe('TokenService', () => {
 		expect(decodeJwt((await service.issue(user, CLI_CLIENT_ID, NOW)).access_token)).toMatchObject({ iss: 'https://vulnwatch.example.invalid', aud: 'https://vulnwatch.example.invalid' });
 	});
 });
+
+describe('TokenService 만료 리프레시 행 정리', () => {
+	const familyOf = (issued: { access_token: string }) => decodeJwt(issued.access_token).sid as string;
+
+	it('첫 로그인 발급이 그 사용자의 만료 행을 지운다 (T3)', async () => {
+		const { tokens, user, refreshTokens } = await tokenServices(NOW);
+		const r1 = await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		const r2 = await tokens.issue(user, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS));
+		expect(refreshTokens.rows).toHaveLength(1);
+		expect(refreshTokens.rows[0]!.token_hash).toBe(sha256Hex(r2.refresh_token));
+		expect(refreshTokens.rows[0]!.family_id).not.toBe(familyOf(r1));
+	});
+
+	it('refresh 발급도 그 사용자의 다른 계열 만료 행(expires_at == now)을 지운다 (T4)', async () => {
+		const { tokens, user, refreshTokens } = await tokenServices(NOW);
+		const a1 = await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		const b1 = await tokens.issue(user, CLI_CLIENT_ID, later(1000));
+		const next = await tokens.refresh(b1.refresh_token, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS));
+		expect(next.refresh_token).toEqual(expect.any(String));
+		expect(refreshTokens.rows.find((row) => row.token_hash === sha256Hex(a1.refresh_token))).toBeUndefined();
+		const b1Row = refreshTokens.rows.find((row) => row.token_hash === sha256Hex(b1.refresh_token));
+		expect(b1Row!.used_at).toEqual(later(REFRESH_TOKEN_TTL_MS));
+		expect(refreshTokens.rows.find((row) => row.token_hash === sha256Hex(next.refresh_token))!.family_id).toBe(b1Row!.family_id);
+		expect(refreshTokens.rows).toHaveLength(2);
+	});
+
+	it('만료 전 used·revoked 행과 다른 사용자의 행은 남기고, 다른 클라이언트의 만료 행은 지운다 (T5)', async () => {
+		const { tokens, user, refreshTokens } = await tokenServices(NOW);
+		const insert = async (key: string, row: { user_id: number; client_id: string; expires_at: Date }) => {
+			await refreshTokens.create({ ...row, token_hash: key, family_id: `f-${key}` });
+			return refreshTokens.rows.find((candidate) => candidate.token_hash === key)!;
+		};
+		const alive = later(REFRESH_TOKEN_TTL_MS + 60_000);
+		const a = await insert('a', { user_id: user.id, client_id: CLI_CLIENT_ID, expires_at: alive });
+		a.used_at = NOW;
+		const b = await insert('b', { user_id: user.id, client_id: CLI_CLIENT_ID, expires_at: alive });
+		b.revoked_at = NOW;
+		await insert('c', { user_id: user.id, client_id: 'other-client', expires_at: NOW });
+		await insert('d', { user_id: 999, client_id: CLI_CLIENT_ID, expires_at: NOW });
+
+		await tokens.issue(user, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS));
+		const left = (key: string) => refreshTokens.rows.find((row) => row.token_hash === key);
+		expect(left('c')).toBeUndefined();
+		expect(left('a')!.used_at).toEqual(NOW);
+		expect(left('b')!.revoked_at).toEqual(NOW);
+		expect(left('d')).toBeDefined();
+		expect(refreshTokens.rows).toHaveLength(4);
+	});
+
+	it('삭제는 새 행을 만들기 전에 user.id·now로 한 번 불린다 (T6)', async () => {
+		const { tokens, user, refreshTokens } = await tokenServices(NOW);
+		const deleteSpy = vi.spyOn(refreshTokens, 'deleteExpiredByUser');
+		const createSpy = vi.spyOn(refreshTokens, 'create');
+		await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		expect(deleteSpy).toHaveBeenCalledTimes(1);
+		expect(deleteSpy).toHaveBeenCalledWith(user.id, NOW);
+		expect(deleteSpy.mock.invocationCallOrder[0]!).toBeLessThan(createSpy.mock.invocationCallOrder[0]!);
+		vi.restoreAllMocks();
+	});
+
+	it('삭제가 실패하면 발급이 같은 오류로 실패하고 새 행은 만들지 않는다 (T7)', async () => {
+		const { tokens, user, refreshTokens } = await tokenServices(NOW);
+		const r1 = await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		vi.spyOn(refreshTokens, 'deleteExpiredByUser').mockRejectedValue(new Error('db down'));
+		await expect(tokens.issue(user, CLI_CLIENT_ID, later(1000))).rejects.toThrow('db down');
+		await expect(tokens.refresh(r1.refresh_token, CLI_CLIENT_ID, later(2000))).rejects.toThrow('db down');
+		expect(refreshTokens.rows).toHaveLength(1);
+		// refresh는 발급 전에 사용 처리를 한다(지금 순서 그대로)
+		expect(refreshTokens.rows[0]!.used_at).toEqual(later(2000));
+		vi.restoreAllMocks();
+	});
+
+	it('정리할 때 로그를 남기지 않는다 (T8)', async () => {
+		const { tokens, user, keys, refreshTokens } = await tokenServices(NOW);
+		await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		// 리프레시 수명과 키 교체 주기가 둘 다 30일이라 교체(로그)를 먼저 끝낸다
+		await keys.activeKey(later(REFRESH_TOKEN_TTL_MS));
+		const spies = (['log', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(Logger.prototype, level));
+		await tokens.issue(user, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS));
+		expect(refreshTokens.rows).toHaveLength(1);
+		for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+		vi.restoreAllMocks();
+	});
+
+	it('행이 지워진 만료 토큰으로 refresh하면 계열 폐기 없이 invalid_grant (T9)', async () => {
+		const { tokens, user, grants } = await tokenServices(NOW);
+		const r1 = await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		const r2 = await tokens.issue(user, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS));
+		await expect(tokens.refresh(r1.refresh_token, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS + 1000))).rejects.toMatchObject(invalidGrant);
+		expect(grants.revoked.has(familyOf(r1))).toBe(false);
+		expect((await tokens.verify(r2.access_token, later(REFRESH_TOKEN_TTL_MS + 1000))).ok).toBe(true);
+	});
+
+	it('다른 발급이 끼어도 만료 전 재사용은 계열을 폐기한다 (T10)', async () => {
+		vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { tokens, user, refreshTokens, grants } = await tokenServices(NOW);
+		const r1 = await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		await tokens.refresh(r1.refresh_token, CLI_CLIENT_ID, later(1000));
+		const fresh = await tokens.issue(user, CLI_CLIENT_ID, later(2000));
+		await expect(tokens.refresh(r1.refresh_token, CLI_CLIENT_ID, later(3000))).rejects.toMatchObject(invalidGrant);
+		const family = familyOf(r1);
+		expect(refreshTokens.rows.filter((row) => row.family_id === family).every((row) => row.revoked_at !== null)).toBe(true);
+		expect(grants.revoked.has(family)).toBe(true);
+		expect(refreshTokens.rows.filter((row) => row.family_id === familyOf(fresh)).every((row) => row.revoked_at === null)).toBe(true);
+		vi.restoreAllMocks();
+	});
+
+	it('행이 지워진 만료 리프레시 토큰으로 revoke하면 아무것도 폐기하지 않고 성공한다 (T11)', async () => {
+		const { tokens, user, refreshTokens, grants } = await tokenServices(NOW);
+		const r1 = await tokens.issue(user, CLI_CLIENT_ID, NOW);
+		const r2 = await tokens.issue(user, CLI_CLIENT_ID, later(REFRESH_TOKEN_TTL_MS));
+		await expect(tokens.revoke(r1.refresh_token, later(REFRESH_TOKEN_TTL_MS + 1000))).resolves.toBeUndefined();
+		expect(grants.revoked.has(familyOf(r1))).toBe(false);
+		expect(refreshTokens.rows.find((row) => row.token_hash === sha256Hex(r2.refresh_token))!.revoked_at).toBeNull();
+		expect((await tokens.verify(r2.access_token, later(REFRESH_TOKEN_TTL_MS + 2000))).ok).toBe(true);
+	});
+});

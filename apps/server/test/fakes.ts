@@ -53,9 +53,11 @@ export class MemoryClients implements ClientRepository {
 
 export class MemoryRefreshTokens implements RefreshTokenRepository {
 	readonly rows: (RefreshTokenRow & { token_hash: string })[] = [];
+	// 행을 지워도 id가 겹치지 않게 따로 센다
+	private nextId = 1n;
 
 	create(row: { token_hash: string; family_id: string; user_id: number; client_id: string; expires_at: Date }): Promise<void> {
-		this.rows.push({ ...row, id: BigInt(this.rows.length + 1), used_at: null, revoked_at: null });
+		this.rows.push({ ...row, id: this.nextId++, used_at: null, revoked_at: null });
 		return Promise.resolve();
 	}
 
@@ -72,6 +74,12 @@ export class MemoryRefreshTokens implements RefreshTokenRepository {
 
 	revokeFamily(familyId: string, now: Date): Promise<void> {
 		for (const row of this.rows) if (row.family_id === familyId && !row.revoked_at) row.revoked_at = now;
+		return Promise.resolve();
+	}
+
+	deleteExpiredByUser(userId: number, now: Date): Promise<void> {
+		const kept = this.rows.filter((row) => row.user_id !== userId || row.expires_at > now);
+		this.rows.splice(0, this.rows.length, ...kept);
 		return Promise.resolve();
 	}
 }

@@ -69,6 +69,7 @@ Postgres는 vulnwatch 전용 database다. 테이블은 두 묶음이다.
 
 - 취약점: `vulnerabilities`(OSV 레코드) · `affected_ranges`(패키지별 영향 범위) · `aliases`(CVE·GHSA 별칭) · `collect_state` · `known_exploited_cves`(CISA KEV의 CVE와 추가일). KEV는 `aliases.alias`로 잇고 FK는 두지 않는다(KEV에는 npm 밖의 CVE가 대부분이고, OSV 레코드가 지워졌다 다시 들어와도 KEV 표시가 남게 하려고).
 - 인증: `users` · `oauth_clients`(CLI 하나) · `refresh_tokens`(해시만) · `signing_keys`.
+  `refresh_tokens`는 스케줄러 없이, 발급할 때 그 사용자의 만료 행을 지운다. 다시 오지 않는 사용자의 행은 남는다.
 
 Valkey는 락과 짧은 수명의 코드에만 쓴다. 키는 모두 `vulnwatch:` 접두사다.
 

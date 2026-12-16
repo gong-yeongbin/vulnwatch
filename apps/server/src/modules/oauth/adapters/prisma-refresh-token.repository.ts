@@ -23,4 +23,8 @@ export class PrismaRefreshTokenRepository implements RefreshTokenRepository {
 	async revokeFamily(familyId: string, now: Date): Promise<void> {
 		await this.prisma.refresh_tokens.updateMany({ where: { family_id: familyId, revoked_at: null }, data: { revoked_at: now } });
 	}
+
+	async deleteExpiredByUser(userId: number, now: Date): Promise<void> {
+		await this.prisma.refresh_tokens.deleteMany({ where: { user_id: userId, expires_at: { lte: now } } });
+	}
 }

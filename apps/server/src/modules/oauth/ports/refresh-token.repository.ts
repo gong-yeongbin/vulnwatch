@@ -17,4 +17,6 @@ export interface RefreshTokenRepository {
 	markUsed(id: bigint, now: Date): Promise<boolean>;
 	// 계열의 아직 폐기하지 않은 행 모두에 revoked_at을 찍는다
 	revokeFamily(familyId: string, now: Date): Promise<void>;
+	// 그 사용자의 만료 행(expires_at <= now)을 지운다. 만료 전 행은 used·revoked여도 재사용 탐지에 쓰므로 남긴다
+	deleteExpiredByUser(userId: number, now: Date): Promise<void>;
 }

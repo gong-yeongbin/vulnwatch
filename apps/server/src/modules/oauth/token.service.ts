@@ -52,6 +52,8 @@ export class TokenService {
 			.sign(key.privateKey);
 
 		const refreshToken = randomToken();
+		// 쌓이지 않게 발급할 때 그 사용자의 만료 행을 지운다(만료 전 행은 재사용 탐지에 쓰므로 남는다)
+		await this.refreshTokens.deleteExpiredByUser(user.id, now);
 		await this.refreshTokens.create({
 			token_hash: sha256Hex(refreshToken),
 			family_id: familyId,

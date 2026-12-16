@@ -20,17 +20,23 @@ describe('oauth 어댑터 (통합)', () => {
 	const prisma = new PrismaService(config);
 	const valkey = new ValkeyService(config);
 	const sub = `test-oauth-${randomUUID()}`;
+	const subB = `test-oauth-b-${randomUUID()}`;
+	const subC = `test-oauth-c-${randomUUID()}`;
 	let userId: number;
+	let userB: number;
+	let userC: number;
 
 	beforeAll(async () => {
 		await prisma.onModuleInit();
 		await valkey.onModuleInit();
 		userId = (await prisma.users.create({ data: { google_sub: sub, email: 'oauth@example.com' } })).id;
+		userB = (await prisma.users.create({ data: { google_sub: subB, email: 'oauth-b@example.com' } })).id;
+		userC = (await prisma.users.create({ data: { google_sub: subC, email: 'oauth-c@example.com' } })).id;
 		await prisma.signing_keys.deleteMany();
 	});
 	afterAll(async () => {
 		// 리프레시 토큰은 사용자를 지우면 함께 지워진다(onDelete: Cascade)
-		await prisma.users.deleteMany({ where: { google_sub: sub } });
+		await prisma.users.deleteMany({ where: { google_sub: { in: [sub, subB, subC] } } });
 		await prisma.oauth_clients.deleteMany({ where: { id: { startsWith: 'test-' } } });
 		await prisma.signing_keys.deleteMany();
 		await prisma.onModuleDestroy();
@@ -74,6 +80,41 @@ describe('oauth 어댑터 (통합)', () => {
 		const rows = await prisma.refresh_tokens.findMany({ where: { family_id: family } });
 		expect(rows).toHaveLength(2);
 		expect(rows.every((row) => row.revoked_at !== null)).toBe(true);
+	});
+
+	it('만료 행 삭제는 그 사용자의 expires_at <= now 행만 지운다. 만료 전 used·revoked 행과 다른 사용자의 행은 남는다 (T1)', async () => {
+		const repository = new PrismaRefreshTokenRepository(prisma);
+		const now = new Date();
+		const family = randomUUID();
+		const at = (ms: number) => new Date(now.getTime() + ms);
+		const rows = [
+			{ key: '1', user_id: userId, family_id: family, expires_at: at(-1) },
+			{ key: '2', user_id: userId, family_id: family, expires_at: now },
+			{ key: '3', user_id: userId, family_id: family, expires_at: at(60_000), used_at: now },
+			{ key: '4', user_id: userId, family_id: family, expires_at: at(60_000), revoked_at: now },
+			{ key: '5', user_id: userId, family_id: randomUUID(), expires_at: at(-1) },
+			{ key: '6', user_id: userB, family_id: randomUUID(), expires_at: at(-1) },
+		];
+		const hash = (key: string) => sha256Hex(`${family}-${key}`);
+		await prisma.refresh_tokens.createMany({ data: rows.map(({ key, ...row }) => ({ ...row, token_hash: hash(key), client_id: CLI_CLIENT_ID })) });
+
+		expect(await repository.deleteExpiredByUser(userId, now)).toBeUndefined();
+		const left = await prisma.refresh_tokens.findMany({ where: { token_hash: { in: rows.map((row) => hash(row.key)) } } });
+		expect(left.map((row) => row.token_hash).sort()).toEqual(['3', '4', '6'].map(hash).sort());
+		for (const key of ['1', '2', '5']) expect(await repository.findByHash(hash(key))).toBeNull();
+	});
+
+	it('만료 행 삭제는 지울 행이 없어도 오류 없이 끝나고, 만료 전 행은 그대로 둔다 (T2)', async () => {
+		const repository = new PrismaRefreshTokenRepository(prisma);
+		const now = new Date();
+		await expect(repository.deleteExpiredByUser(userC, now)).resolves.toBeUndefined();
+		expect(await prisma.refresh_tokens.count({ where: { user_id: userC } })).toBe(0);
+
+		const tokenHash = sha256Hex(`c-${randomUUID()}`);
+		await repository.create({ token_hash: tokenHash, family_id: randomUUID(), user_id: userC, client_id: CLI_CLIENT_ID, expires_at: new Date(now.getTime() + 60_000) });
+		await expect(repository.deleteExpiredByUser(userC, now)).resolves.toBeUndefined();
+		expect(await prisma.refresh_tokens.count({ where: { user_id: userC } })).toBe(1);
+		expect(await repository.findByHash(tokenHash)).not.toBeNull();
 	});
 
 	it('서명 키: 개인 JWK는 암호화해 두고 꺼낼 때 푼다. 교체하면 이전 키에 retired_at이 찍히고 오래된 키는 지운다', async () => {

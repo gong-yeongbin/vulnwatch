@@ -13,7 +13,7 @@ import { sha256Hex } from '@/common/crypto/token';
 import { PrismaService } from '@/infra/prisma/prisma.service';
 import { CLI_CLIENT_ID, GRANT_DEVICE_CODE } from '@/modules/oauth/ports/client.repository';
 import { SigningKeyService } from '@/modules/oauth/signing-key.service';
-import { TokenService } from '@/modules/oauth/token.service';
+import { REFRESH_TOKEN_TTL_MS, TokenService } from '@/modules/oauth/token.service';
 
 const BASE = 'http://localhost:3002';
 
@@ -174,6 +174,23 @@ describe('인증 (OAuth 2.1 + Google OIDC)', () => {
 		const blocked = await check(r2.access_token);
 		expect(blocked.status).toBe(401);
 		expect(blocked.headers['www-authenticate']).toBe('Bearer error="invalid_token"');
+	});
+
+	it('리프레시 발급이 그 사용자의 만료 행을 DB에서 지운다. 만료 전 행과 다른 사용자의 행은 남는다 (T12)', async () => {
+		const email = `e2e-${randomUUID()}@example.com`;
+		const past = new Date(Date.now() - REFRESH_TOKEN_TTL_MS - 60_000);
+		const f = await signIn(app, email);
+		const e = await signIn(app, email, past);
+		const g = await signIn(app, `e2e-${randomUUID()}@example.com`, past);
+		const rowOf = (refreshToken: string) => prisma.refresh_tokens.findUnique({ where: { token_hash: sha256Hex(refreshToken) } });
+		for (const issued of [e, f, g]) expect(await rowOf(issued.refresh_token)).not.toBeNull();
+
+		const response = await token({ grant_type: 'refresh_token', refresh_token: f.refresh_token, client_id: CLI_CLIENT_ID });
+		expect(response.status).toBe(200);
+		expect((response.body as Tokens).refresh_token).toEqual(expect.any(String));
+		expect(await rowOf(e.refresh_token)).toBeNull();
+		expect((await rowOf(f.refresh_token))!.used_at).not.toBeNull();
+		expect(await rowOf(g.refresh_token)).not.toBeNull();
 	});
 
 	it('간격보다 빨리 폴링하면 slow_down (T81)', async () => {

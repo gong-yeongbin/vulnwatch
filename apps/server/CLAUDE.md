@@ -69,6 +69,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - 로그인은 CLI의 Device Flow 하나다. MCP 서버와 MCP용 브라우저 OAuth(인가 코드 + PKCE, DCR, 동의 화면, 보호 리소스 메타데이터)는 두지 않는다(2026-12-11 결정).
   401의 `WWW-Authenticate`는 `Bearer`(잘못된 토큰이면 `Bearer error="invalid_token"`).
 - 액세스 토큰은 ES256 JWT 1시간(`typ: at+jwt`, `iss`=`aud`=`PUBLIC_URL`). 리프레시는 30일, DB에는 SHA-256 해시만, 매번 교체하고 재사용이면 계열 전체 폐기.
+  발급 때 그 사용자의 만료 행(`expires_at <= now`)만 지운다. 만료 전 used·revoked 행은 재사용 탐지 때문에 지우지 않는다.
 - 서명 키는 `signing_keys` 테이블. 개인 JWK는 `ENCRYPTION_KEY`(32바이트 base64)로 AES-256-GCM 암호화. 30일마다 교체(Valkey 락), 이전 키는 2시간 JWKS에 남는다.
   `ENCRYPTION_KEY`를 바꾸면 기존 키를 풀 수 없으니 바꾸지 않는다.
 - OAuth 프로토콜 엔드포인트의 오류는 RFC 형식 `{ error, error_description }`(`oauth-error.ts`). 다른 API는 `{ code, message }` 그대로.
