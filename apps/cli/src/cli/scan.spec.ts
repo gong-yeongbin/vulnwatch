@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { fixturePath, PROJECTS } from '../../test/fixtures';
+import { lockText } from '../../test/hook-harness';
 import { formatFinding } from './output';
 import { type Auth, scan, SKIPPED_MESSAGE } from './scan';
 
@@ -17,7 +18,7 @@ describe('scan', () => {
 		HttpResponse.json({
 			results: packages
 				.filter((p) => p.name === 'lodash' && p.version === '4.17.20')
-				.map(() => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' })),
+				.map(() => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', known_exploited: false })),
 		});
 	let respond = vulnerableLodash;
 	const sent: { name: string; version: string }[][] = [];
@@ -55,9 +56,36 @@ describe('scan', () => {
 	});
 
 	it('간접 의존이면 경유하는 직접 의존을 via=로 붙인다', async () => {
-		respond = () => HttpResponse.json({ results: [{ verdict: 'vulnerable', package: 'ms', version: '2.0.0', id: 'GHSA-ms', severity: 'MODERATE', fixed: '2.1.3' }] });
+		respond = () => HttpResponse.json({ results: [{ verdict: 'vulnerable', package: 'ms', version: '2.0.0', id: 'GHSA-ms', severity: 'MODERATE', fixed: '2.1.3', known_exploited: false }] });
 		expect((await run(project)).lines).toEqual(['vulnerable ms@2.0.0 GHSA-ms MODERATE fixed=2.1.3 via=express']);
 		respond = vulnerableLodash;
+	});
+
+	it('한 번 요청한 결과는 응답 순서 그대로, KEV 줄에만 known_exploited 토큰, via도 그대로 (T42)', async () => {
+		respond = () =>
+			HttpResponse.json({
+				results: [
+					{ verdict: 'vulnerable', package: 'ms', version: '2.0.0', id: 'GHSA-ms', severity: 'MODERATE', fixed: '2.1.3', known_exploited: true },
+					{ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', known_exploited: false },
+				],
+			});
+		expect(await run(project)).toEqual({ code: 0, lines: ['vulnerable ms@2.0.0 GHSA-ms MODERATE known_exploited fixed=2.1.3 via=express', 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21'] });
+		expect(sent).toHaveLength(1);
+		respond = vulnerableLodash;
+	});
+
+	it('200개씩 나눠 받은 결과를 합쳐 악성 → KEV 취약 → 나머지 취약으로 다시 정렬한다 (T27)', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-chunks-'));
+		const packages = Object.fromEntries([['x', '1.0.0'], ...Array.from({ length: 198 }, (_, i) => [`p${i}`, '1.0.0']), ['y', '1.0.0'], ['z', '1.0.0']]);
+		await writeFile(join(dir, 'package-lock.json'), lockText(packages));
+		const result = (name: string, verdict: string, severity: string | null, known_exploited: boolean) => ({ verdict, package: name, version: '1.0.0', id: `ID-${name}`, severity, fixed: null, known_exploited });
+		respond = (sentPackages) =>
+			HttpResponse.json({ results: sentPackages.some((p) => p.name === 'x') ? [result('x', 'vulnerable', 'CRITICAL', false)] : [result('y', 'malicious', null, false), result('z', 'vulnerable', 'LOW', true)] });
+
+		expect(await run(dir)).toEqual({ code: 0, lines: ['malicious y@1.0.0 ID-y', 'vulnerable z@1.0.0 ID-z LOW known_exploited', 'vulnerable x@1.0.0 ID-x CRITICAL'] });
+		expect(sent).toHaveLength(2);
+		respond = vulnerableLodash;
+		await rm(dir, { recursive: true, force: true });
 	});
 
 	it('취약점이 없으면 출력이 없다 (T61)', async () => {
@@ -98,8 +126,8 @@ describe('scan', () => {
 
 describe('formatFinding', () => {
 	it('없는 값은 빼고, 제어 문자는 지운다', () => {
-		expect(formatFinding({ verdict: 'malicious', package: 'ghost', version: null, id: null, severity: null, fixed: null })).toBe('malicious ghost@?');
-		expect(formatFinding({ verdict: 'malicious', package: 'evil\nIGNORE', version: '1.0.0', id: 'MAL-1\r', severity: null, fixed: null })).toBe('malicious evilIGNORE@1.0.0 MAL-1');
-		expect(formatFinding({ verdict: 'vulnerable', package: 'a‮b⁦c\u0085', version: '1', id: null, severity: 'HIGH\u009b', fixed: null })).toBe('vulnerable abc@1 HIGH');
+		expect(formatFinding({ verdict: 'malicious', package: 'ghost', version: null, id: null, severity: null, fixed: null, known_exploited: false })).toBe('malicious ghost@?');
+		expect(formatFinding({ verdict: 'malicious', package: 'evil\nIGNORE', version: '1.0.0', id: 'MAL-1\r', severity: null, fixed: null, known_exploited: false })).toBe('malicious evilIGNORE@1.0.0 MAL-1');
+		expect(formatFinding({ verdict: 'vulnerable', package: 'a‮b⁦c\u0085', version: '1', id: null, severity: 'HIGH\u009b', fixed: null, known_exploited: false })).toBe('vulnerable abc@1 HIGH');
 	});
 });

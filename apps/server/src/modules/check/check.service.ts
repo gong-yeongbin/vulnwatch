@@ -8,7 +8,7 @@ import { ADVISORY_READER, type AdvisoryReader } from './ports/advisory.reader';
 export class CheckService {
 	constructor(@Inject(ADVISORY_READER) private readonly advisories: AdvisoryReader) {}
 
-	// 이름 규칙에 맞지 않는 패키지는 버린다. 문제 있는 항목만 정렬해서 돌려준다. OSV 데이터(DB)만 본다
+	// 이름 규칙에 맞지 않는 패키지는 버린다. 문제 있는 항목만 정렬해서 돌려준다. OSV·CISA KEV 데이터(DB)만 본다
 	async check(packages: PackageRequest[]): Promise<Finding[]> {
 		const requests = [...new Map(packages.filter((p) => isValidNpmName(p.name)).map((p) => [`${p.name}@${p.version ?? ''}`, p])).values()];
 		const advisories = await this.advisories.findByPackages([...new Set(requests.map((p) => p.name))]);

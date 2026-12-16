@@ -28,6 +28,22 @@ describe('vulnwatch database', () => {
 		expect(TEST_DATABASE).toBe('vulnwatch_test');
 	});
 
+	// KEV는 별도 테이블이다. vulnerabilities에 열을 더하지 않고 FK도 두지 않는다(OSV가 취약점을 지우고 다시 넣어도 남게)
+	it('known_exploited_cves는 cve(PK)·date_added 두 열이고 FK가 없다. vulnerabilities에는 새 열이 없다', async () => {
+		const columns = (table: string) =>
+			prisma.$queryRaw<{ column_name: string; data_type: string }[]>`
+				SELECT column_name, data_type FROM information_schema.columns WHERE table_name = ${table} ORDER BY ordinal_position`;
+		const constraints = await prisma.$queryRaw<{ constraint_type: string }[]>`
+			SELECT constraint_type FROM information_schema.table_constraints WHERE table_name = 'known_exploited_cves' ORDER BY constraint_type`;
+
+		expect(await columns('known_exploited_cves')).toEqual([
+			{ column_name: 'cve', data_type: 'text' },
+			{ column_name: 'date_added', data_type: 'date' },
+		]);
+		expect(constraints.map((c) => c.constraint_type).filter((t) => t !== 'CHECK')).toEqual(['PRIMARY KEY']);
+		expect((await columns('vulnerabilities')).map((c) => c.column_name)).toEqual(['id', 'summary', 'details', 'severity', 'malicious', 'published', 'modified', 'withdrawn']);
+	});
+
 	it('Valkey는 1번 DB를 쓴다(개발 서버 0번과 겹치지 않음)', () => {
 		expect(new URL(process.env.REDIS_URL!).pathname).toBe('/1');
 	});

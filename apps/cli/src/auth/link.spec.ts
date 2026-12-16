@@ -28,7 +28,7 @@ const server = setupServer(
 	http.post(`${SERVER}/api/check`, async ({ request }) => {
 		const body = (await request.json()) as { packages: { name: string }[] };
 		checked.push(body.packages.map((p) => p.name));
-		return HttpResponse.json({ results: [{ verdict: 'malicious', package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null }] });
+		return HttpResponse.json({ results: [{ verdict: 'malicious', package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null, known_exploited: false }] });
 	}),
 );
 

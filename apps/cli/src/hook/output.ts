@@ -1,6 +1,6 @@
 import type { Finding } from '../api/client';
 import type { Started } from '../auth/link';
-import { clean, formatFinding, viaText } from '../cli/output';
+import { clean, formatFinding, isKnownExploited, severityRank, viaText } from '../cli/output';
 import { SKIPPED_MESSAGE } from '../cli/scan';
 import { isValidNpmName } from '../name';
 import type { HookEvent } from './hook';
@@ -25,7 +25,7 @@ export function validFindings(findings: Finding[]): Finding[] {
 	});
 }
 
-// Claude(additionalContext)에는 formatFinding 줄(판정·패키지@버전·ID·심각도·fixed=)만,
+// Claude(additionalContext)에는 formatFinding 줄(판정·패키지@버전·ID·심각도·known_exploited·fixed=)만,
 // 사용자(systemMessage)에는 같은 필드로 만든 읽기 쉬운 경고(색은 ANSI SGR. 평소 흐리게 보여 눈에 띄게 한다)
 export function findingsOutput(event: HookEvent, findings: Finding[]): string {
 	const context = findings.map(formatFinding).join('\n');
@@ -36,14 +36,18 @@ const RED = '\u001b[1;31m';
 const YELLOW = '\u001b[1;33m';
 const RESET = '\u001b[0m';
 
-const SEVERITY_RANK = new Map([['CRITICAL', 0], ['HIGH', 1], ['MODERATE', 2], ['LOW', 3]]);
-const rank = (severity: string | null): number => SEVERITY_RANK.get(severity?.toUpperCase() ?? '') ?? SEVERITY_RANK.size;
-
 const nameOf = (f: Finding): string => `${clean(f.package)}@${f.version === null ? 'all versions' : clean(f.version)}`;
 const viaOfFinding = (f: Finding): string => (f.via?.length ? ` · via ${clean(viaText(f.via))}` : '');
 
-// 패키지@버전마다 머리줄(경유하는 직접 의존)과 그 아래 결과 한 줄씩(심각한 것부터)으로 묶고, 가장 심각한 것이 있는 패키지부터 보인다
-function groupedLines(findings: Finding[], color: string, title: string, detail: (f: Finding) => string): string[] {
+// 묶음 안 순서: 공격이 확인된(KEV) 취약 먼저, 그다음 심각도
+const lineOrder = (a: Finding, b: Finding): number => Number(isKnownExploited(b)) - Number(isKnownExploited(a)) || severityRank(a.severity) - severityRank(b.severity);
+// 묶음 순서: KEV 취약이 있는 패키지 먼저, 그다음 패키지 전체에서 가장 심각한 결과 순
+const groupOrder = (a: Finding[], b: Finding[]): number =>
+	Number(b.some(isKnownExploited)) - Number(a.some(isKnownExploited)) || Math.min(...a.map((f) => severityRank(f.severity))) - Math.min(...b.map((f) => severityRank(f.severity)));
+
+// 패키지@버전마다 머리줄(경유하는 직접 의존)과 그 아래 결과 한 줄씩으로 묶는다.
+// 머리줄은 이모지와 판정 이름. KEV 취약이 있는 묶음은 이모지 대신 ❗, KEV 결과 줄만 빨강이다
+function groupedLines(findings: Finding[], color: string, emoji: string, label: string, detail: (f: Finding) => string): string[] {
 	const groups = new Map<string, Finding[]>();
 	for (const f of findings) {
 		const key = `${f.package}@${f.version ?? ''}`;
@@ -51,23 +55,28 @@ function groupedLines(findings: Finding[], color: string, title: string, detail:
 		if (group) group.push(f);
 		else groups.set(key, [f]);
 	}
-	const sorted = [...groups.values()].map((group) => group.sort((a, b) => rank(a.severity) - rank(b.severity))).sort((a, b) => rank(a[0]!.severity) - rank(b[0]!.severity));
-	return sorted.flatMap((group) => [`  ${color}${title} ${nameOf(group[0]!)}${viaOfFinding(group[0]!)}${RESET}`, ...group.map((f) => `      ${color}${detail(f)}${RESET}`)]);
+	const sorted = [...groups.values()].map((group) => group.sort(lineOrder)).sort(groupOrder);
+	return sorted.flatMap((group) => [
+		`  ${color}${group.some(isKnownExploited) ? '❗' : emoji} ${label} ${nameOf(group[0]!)}${viaOfFinding(group[0]!)}${RESET}`,
+		...group.map((f) => `      ${isKnownExploited(f) ? RED : color}${detail(f)}${RESET}`),
+	]);
 }
 
 const vulnerableDetail = (f: Finding): string =>
 	`${[f.id ?? 'unknown id', f.severity].filter(Boolean).map((v) => clean(v!)).join(', ')} — ${f.fixed ? `fixed in ${clean(f.fixed)}` : 'no fix available'}`;
 const maliciousDetail = (f: Finding): string => `${clean(f.id ?? 'unknown id')} — remove this package`;
 
-// 사용자에게 보이는 경고. 서버가 준 값만 clean을 거친다(줄 전체에 걸면 색 코드의 ESC까지 지워진다). 악성이 먼저
+// 사용자에게 보이는 경고. 서버가 준 값만 clean을 거친다(줄 전체에 걸면 색 코드의 ESC까지 지워진다). 악성이 먼저.
+// 묶음 머리줄은 [Malicious]·[Vulnerable], 공격이 확인된(KEV) 취약은 개수를 첫 줄 괄호에 따로 센다(악성의 known_exploited는 보지 않는다)
 export function findingsMessage(findings: Finding[]): string {
 	const lines = [
-		...groupedLines(findings.filter((f) => f.verdict === 'malicious'), RED, '🚨 Malicious', maliciousDetail),
-		...groupedLines(findings.filter((f) => f.verdict !== 'malicious'), YELLOW, '🔸 Vulnerable', vulnerableDetail),
+		...groupedLines(findings.filter((f) => f.verdict === 'malicious'), RED, '🚨', '[Malicious]', maliciousDetail),
+		...groupedLines(findings.filter((f) => f.verdict !== 'malicious'), YELLOW, '🔸', '[Vulnerable]', vulnerableDetail),
 	];
-	// 머리줄은 판정별 개수(0건은 뺀다)
+	// 머리줄은 판정별 개수(0건은 뺀다). KEV 취약이 있으면 뒤에 괄호로
 	const malicious = findings.filter((f) => f.verdict === 'malicious').length;
-	const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(', ');
+	const exploited = findings.filter(isKnownExploited).length;
+	const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(', ') + (exploited ? ` (❗ ${exploited} known exploited)` : '');
 	// 맨 앞 줄바꿈: Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄에서 경고가 시작되게
 	return ['', `${RED}⚠️  vulnwatch: ${counts}${RESET}`, ...lines].join('\n');
 }

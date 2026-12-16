@@ -59,6 +59,14 @@ model collect_state {
   value DateTime
 }
 
+// CISA KEV(Known Exploited Vulnerabilities)에 오른 CVE. 실제 공격이 확인된 것만 있다(없다고 공격받지 않은 것은 아니다).
+// 매일 피드 전체와 비교해 변경분만 반영한다. vulnerabilities와 FK 없이 aliases.alias(CVE)로 이어 본다.
+// OSV 쪽이 취약점을 지우고 다시 넣어도 이 표시가 사라지지 않게 하려고 열이 아니라 별도 테이블로 둔다
+model known_exploited_cves {
+  cve        String   @id
+  date_added DateTime @db.Date
+}
+
 // Google 계정으로 로그인한 사용자. google_sub(ID 토큰의 sub)로 찾는다
 model users {
   id             Int              @id @default(autoincrement())

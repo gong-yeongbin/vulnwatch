@@ -18,7 +18,7 @@ describe('로컬 캐시 (T154)', () => {
 	});
 	afterEach(() => rm(root, { recursive: true, force: true }));
 
-	const cache = () => ({ checked: new Set(['lodash@4.17.20', 'a@^1.0.0']), shown: new Set(['k']), scannedAt: 1234, findings: [{ verdict: 'vulnerable' as const, package: 'lodash', version: '4.17.20', id: 'GHSA-1', severity: null, fixed: null }] });
+	const cache = () => ({ checked: new Set(['lodash@4.17.20', 'a@^1.0.0']), shown: new Set(['k']), scannedAt: 1234, findings: [{ verdict: 'vulnerable' as const, package: 'lodash', version: '4.17.20', id: 'GHSA-1', severity: null, fixed: null, known_exploited: false }] });
 
 	async function expectPrivate(path: string) {
 		expect((await stat(path)).mode & 0o777).toBe(0o600);
@@ -64,6 +64,18 @@ describe('로컬 캐시 (T154)', () => {
 		await writeFile(path, '{"checked":["a@1.0.0"],"reported":["x"],"pending":[]}');
 
 		expect(await loadCache(path)).toEqual({ checked: new Set(['a@1.0.0']), findings: [], shown: new Set(), scannedAt: 0 });
+	});
+
+	it('known_exploited가 없는 이전 형식 findings는 false로 읽고, 다시 쓰면 파일에 false가 들어간다 (T22)', async () => {
+		const path = await cachePath(project, {}, home);
+		await mkdir(join(path, '..'), { recursive: true });
+		const old = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-1', severity: null, fixed: null };
+		await writeFile(path, JSON.stringify({ checked: ['lodash@4.17.20'], findings: [old, { ...old, id: 'GHSA-2', known_exploited: 'true' }, { ...old, id: 'GHSA-3', known_exploited: true }] }));
+
+		const loaded = await loadCache(path);
+		expect(loaded?.findings.map((f) => f.known_exploited)).toEqual([false, false, true]);
+		await saveCache(path, loaded!);
+		expect(await readFile(path, 'utf8')).toContain('"id":"GHSA-1","severity":null,"fixed":null,"known_exploited":false');
 	});
 
 	it('캐시 파일이 없으면 null', async () => {

@@ -1,6 +1,8 @@
 ### 패키지 검사 (액세스 토큰 필요, 사용자당 분당 120회, 요청당 200개까지)
 # 토큰은 oauth.http의 기기 코드 흐름으로 받는다. 없거나 틀리면 401 + WWW-Authenticate
-# OSV 데이터만 본다. 정확한 version이면 취약점까지, 없거나 범위(^4.17.0)면 모든 버전을 덮는 악성 신고만 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
+# OSV·CISA KEV 데이터(DB)만 본다. 정확한 version이면 취약점까지, 없거나 범위(^4.17.0)면 모든 버전을 덮는 악성 신고만 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
+# 결과 필드: verdict·package·version·id·severity·fixed·known_exploited(id·별칭 중 하나라도 CISA KEV에 있으면 true, 악성은 false)
+# 순서: 악성 → known_exploited 취약 → 나머지 취약(각각 심각도 순)
 POST {{baseUrl}}/api/check
 Content-Type: application/json
 Authorization: Bearer {{accessToken}}

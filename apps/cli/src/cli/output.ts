@@ -11,10 +11,31 @@ export const clean = (value: string) => [...value].filter((char) => !isControl(c
 // 경유하는 직접 의존 이름. 둘까지 보이고 나머지는 개수로
 export const viaText = (via: string[]): string => `${via.slice(0, 2).join(', ')}${via.length > 2 ? ` +${via.length - 2}` : ''}`;
 
+// 공격이 확인된(KEV) 취약. 악성의 known_exploited는 보지 않는다(해야 할 일이 패키지 삭제로 같다)
+export const isKnownExploited = (finding: Finding): boolean => finding.verdict === 'vulnerable' && finding.known_exploited;
+
+export const SEVERITY_RANK = new Map([
+	['CRITICAL', 0],
+	['HIGH', 1],
+	['MODERATE', 2],
+	['LOW', 3],
+]);
+export const severityRank = (severity: string | null): number => SEVERITY_RANK.get(severity?.toUpperCase() ?? '') ?? SEVERITY_RANK.size;
+// 악성 → 공격이 확인된(KEV) 취약 → 나머지 취약
+export const groupRank = (finding: Finding): number => (finding.verdict === 'malicious' ? 0 : isKnownExploited(finding) ? 1 : 2);
+
+// 결과 순서(서버와 같은 규칙): 악성 → KEV 취약 → 나머지 취약, 각 묶음 안은 심각도 → 패키지·id. 나눠 받은 결과·캐시 순서와 상관없이 같게 낸다
+export function sortFindings(findings: Finding[]): Finding[] {
+	return [...findings].sort(
+		(a, b) => groupRank(a) - groupRank(b) || severityRank(a.severity) - severityRank(b.severity) || `${a.package}\0${a.id ?? ''}`.localeCompare(`${b.package}\0${b.id ?? ''}`),
+	);
+}
+
 export function formatFinding(finding: Finding): string {
 	const parts = [finding.verdict, `${finding.package}@${finding.version ?? '?'}`];
 	if (finding.id) parts.push(finding.id);
 	if (finding.severity) parts.push(finding.severity);
+	if (isKnownExploited(finding)) parts.push('known_exploited');
 	if (finding.fixed) parts.push(`fixed=${finding.fixed}`);
 	if (finding.via?.length) parts.push(`via=${viaText(finding.via)}`);
 	return clean(parts.join(' '));

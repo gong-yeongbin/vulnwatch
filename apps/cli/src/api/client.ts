@@ -14,6 +14,8 @@ export type Finding = {
 	id: string | null;
 	severity: string | null;
 	fixed: string | null;
+	// 실제 공격이 확인된 취약점(CISA KEV). true일 때만 true로 읽는다(옛 서버·이전 형식 캐시는 false). 악성에서는 쓰지 않는다
+	known_exploited: boolean;
 	// 이 패키지를 끌고 오는 직접 의존 이름. 서버 응답에는 없고 클라이언트가 lock에서 계산해 로컬 캐시·화면에만 쓴다
 	via?: string[];
 };
@@ -72,6 +74,7 @@ export function toFindings(body: unknown): Finding[] | null {
 			id: stringOrNull(item.id),
 			severity: stringOrNull(item.severity),
 			fixed: stringOrNull(item.fixed),
+			known_exploited: item.known_exploited === true,
 			...(via.length > 0 && { via }),
 		});
 	}

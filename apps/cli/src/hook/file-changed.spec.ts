@@ -11,7 +11,7 @@ import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 
 type Sent = { name: string; version?: string };
-const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21' };
+const LODASH = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-35jh-r3h4-6jhm', severity: 'HIGH', fixed: '4.17.21', known_exploited: false };
 const LINE = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
 const SKIPPED = [{ systemMessage: '\nScan skipped' }];
 
@@ -56,7 +56,10 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		await mkdir(other);
 		sent.length = 0;
 	});
-	afterEach(() => rm(root, { recursive: true, force: true }));
+	afterEach(async () => {
+		server.resetHandlers();
+		await rm(root, { recursive: true, force: true });
+	});
 	afterAll(() => server.close());
 
 	it('결과는 출력하지 않고, 설치되어 있는 동안 프롬프트마다 보인다', async () => {
@@ -103,7 +106,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 	it('악성은 always, 취약은 once가 기본이고 VULNWATCH_WARN_*로 바꾼다. once는 지웠다가 다시 설치하면 다시 보인다. 모르는 값은 기본을 따른다', async () => {
 		const path = await cachePath(project, env(), home);
 		const lock = join(project, 'package-lock.json');
-		const evil = { verdict: 'malicious' as const, package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null };
+		const evil = { verdict: 'malicious' as const, package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null, known_exploited: false };
 		await writeFile(lock, lockText({ lodash: '4.17.20', evil: '1.0.0' }));
 		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set(), scannedAt: 0 });
 		const MAL = 'malicious evil@1.0.0 MAL-1';
@@ -111,6 +114,8 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		// 기본(악성 always, 취약 once): 첫 프롬프트는 둘 다, 다음부터 악성만
 		const byDefault = {};
 		expect(context((await prompt(project, byDefault)).json)).toEqual([`${MAL}\n${LINE}`]);
+		// shown 키 형식은 그대로다(known_exploited 없음) (T37)
+		expect([...((await loadCache(path))?.shown ?? [])]).toEqual([JSON.stringify(['vulnerable', 'lodash', '4.17.20', 'GHSA-35jh-r3h4-6jhm'])]);
 		expect(context((await prompt(project, byDefault)).json)).toEqual([MAL]);
 		// 악성도 once: 악성은 아직 보이지 않은 것으로 남아 있어 한 번 더, 그 뒤 출력 없음
 		const bothOnce = { VULNWATCH_WARN_MALICIOUS: 'once', VULNWATCH_WARN_VULNERABLE: 'once' };
@@ -140,7 +145,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 
 	it('캐시 파일의 결과는 이름 규칙에 어긋난 항목을 버리고 제어 문자를 지우고, 악성을 먼저 보인다', async () => {
 		const path = await cachePath(project, env(), home);
-		const bad = { verdict: 'vulnerable' as const, package: 'x', version: '1.0.0', id: 'GHSA-\u202ey\u0007', severity: null, fixed: null };
+		const bad = { verdict: 'vulnerable' as const, package: 'x', version: '1.0.0', id: 'GHSA-\u202ey\u0007', severity: null, fixed: null, known_exploited: false };
 		const evil = { ...bad, verdict: 'malicious' as const, package: 'evil', id: 'MAL-1' };
 		await saveCache(path, { checked: new Set(), findings: [bad, { ...bad, package: '_bad_name' }, evil], shown: new Set(), scannedAt: 0 });
 		expect(context((await prompt()).json)).toEqual(['malicious evil@1.0.0 MAL-1\nvulnerable x@1.0.0 GHSA-y']);
@@ -234,6 +239,23 @@ describe('FileChanged 훅 (T103, T104)', () => {
 
 		expect((await changed(join(dir, PROJECTS[name]))).code).toBe(0);
 		expect(sentRefs()).toEqual(expect.arrayContaining(['lodash@4.17.20', 'lodash@4.17.21', '@types/node@20.11.0']));
+	});
+
+	it('FileChanged는 캐시에 있는 결과의 known_exploited를 덮지 않는다(다음 전체 검사에서 바뀐다) (T48)', async () => {
+		const a = { verdict: 'vulnerable' as const, package: 'a', version: '1.0.0', id: 'GHSA-a', severity: 'HIGH', fixed: '1.0.1', known_exploited: false };
+		server.use(
+			http.post(`${SERVER}/api/check`, async ({ request }) => {
+				sent.push(((await request.json()) as { packages: Sent[] }).packages);
+				return HttpResponse.json({ results: [{ ...a, known_exploited: true }] });
+			}),
+		);
+		const lock = join(project, 'package-lock.json');
+		await writeFile(lock, lockText({ a: '1.0.0' }));
+		await saveCache(await cachePath(project, env(), home), { checked: new Set(), findings: [a], shown: new Set(), scannedAt: 0 });
+
+		await changed(lock);
+		expect(sentRefs()).toEqual(['a@1.0.0']);
+		expect((await readCacheFile(cache))?.findings).toEqual([a]);
 	});
 
 	it('서버 장애면 건너뜀 한 줄이고 (a)를 고치지 않는다', async () => {

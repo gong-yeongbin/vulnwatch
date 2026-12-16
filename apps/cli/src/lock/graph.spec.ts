@@ -55,7 +55,7 @@ describe('viaOf', () => {
 });
 
 describe('withVia', () => {
-	const finding = (extra: Partial<Finding> = {}): Finding => ({ verdict: 'vulnerable', package: 'x', version: '1.0.0', id: 'GHSA-1', severity: 'HIGH', fixed: '1.0.1', ...extra });
+	const finding = (extra: Partial<Finding> = {}): Finding => ({ verdict: 'vulnerable', package: 'x', version: '1.0.0', id: 'GHSA-1', severity: 'HIGH', fixed: '1.0.1', known_exploited: false, ...extra });
 
 	it('이름@버전으로 찾아 달고, 없으면 이전 값을 지운다. 원본은 바꾸지 않는다', () => {
 		const old = finding({ via: ['old'] });

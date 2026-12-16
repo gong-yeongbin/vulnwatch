@@ -2,7 +2,7 @@ import { checkPackages } from '../api/client';
 import type { TokenResult } from '../auth/session';
 import { readLockFile } from '../lock';
 import { withVia } from '../lock/graph';
-import { formatFinding } from './output';
+import { formatFinding, sortFindings } from './output';
 
 export const SKIPPED_MESSAGE = 'Scan skipped';
 export const LOGIN_REQUIRED_MESSAGE = 'Login required; scan skipped. Run vulnwatch login to log in';
@@ -39,6 +39,7 @@ export async function scan(dir: string, serverUrl: string, { out }: Output, auth
 		out(SKIPPED_MESSAGE);
 		return 0;
 	}
-	for (const finding of withVia(result.findings, lock.via)) out(formatFinding(finding));
+	// 200개씩 나눠 받은 결과를 합친 뒤 서버와 같은 규칙으로 다시 정렬한다(요청마다의 순서를 이어 붙이지 않는다)
+	for (const finding of sortFindings(withVia(result.findings, lock.via))) out(formatFinding(finding));
 	return 0;
 }

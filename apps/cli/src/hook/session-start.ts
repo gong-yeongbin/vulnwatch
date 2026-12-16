@@ -8,7 +8,7 @@ import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
 import { checkOrNotify, checkWithin, type HookContext } from './check';
 import { SKIPPED_MESSAGE } from '../cli/scan';
-import { clean } from '../cli/output';
+import { clean, isKnownExploited, sortFindings } from '../cli/output';
 import { status } from '../cli/status';
 import { authLink, commandOutput, connectBlockOutput, connectOutput, unreachableOutput, findingKey, findingsMessage, findingsOutput, linkedOutput, skippedOutput, validFindings } from './output';
 
@@ -40,10 +40,14 @@ function pruneShown(cache: Cache): void {
 	cache.shown = new Set([...cache.shown].filter((key) => current.has(key)));
 }
 
-// 판정별 반복 방식. 악성은 always(프롬프트마다)가 기본이고 VULNWATCH_WARN_MALICIOUS가 once일 때만 한 번만,
-// 취약은 once(한 번만)가 기본이고 VULNWATCH_WARN_VULNERABLE이 always일 때만 프롬프트마다. 그 밖(없음·모르는 값)은 기본을 따른다
-export const warnOnce = (env: HookContext['env'], verdict: Finding['verdict']): boolean =>
-	verdict === 'malicious' ? env.VULNWATCH_WARN_MALICIOUS === 'once' : env.VULNWATCH_WARN_VULNERABLE !== 'always';
+// 결과별 반복 방식. 공격이 확인된(KEV) 취약은 설정 없이 항상 프롬프트마다(고칠 때까지).
+// 악성은 always(프롬프트마다)가 기본이고 VULNWATCH_WARN_MALICIOUS가 once일 때만 한 번만(악성의 known_exploited는 보지 않는다),
+// 그 밖의 취약은 once(한 번만)가 기본이고 VULNWATCH_WARN_VULNERABLE이 always일 때만 프롬프트마다. 그 밖(없음·모르는 값)은 기본을 따른다
+export const warnOnce = (env: HookContext['env'], finding: Finding): boolean => {
+	if (finding.verdict === 'malicious') return env.VULNWATCH_WARN_MALICIOUS === 'once';
+	if (isKnownExploited(finding)) return false;
+	return env.VULNWATCH_WARN_VULNERABLE !== 'always';
+};
 
 // 마지막 전체 검사가 이 시간 안이고 lock의 모든 항목을 이미 검사했으면 SessionStart는 서버에 묻지 않는다(큰 lock·잦은 세션의 요청을 줄인다).
 // 새 취약점은 시간이 지나며 생기므로 이 시간이 지나면 다시 전체를 검사한다
@@ -112,15 +116,15 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 
 type Server = NonNullable<HookContext['server']>;
 
-// 캐시의 findings를 악성 먼저 보인다. 캐시 파일에서 읽으므로 이름 규칙·중복을 다시 거른다. 보였으면 true
+// 캐시의 findings를 악성 → KEV 취약 → 나머지 취약 순으로 보인다. 캐시 파일에서 읽으므로 이름 규칙·중복을 다시 거른다. 보였으면 true
 // once로 설정한 판정은 아직 보이지 않은 결과만 내고 shown에 남긴다
 async function showFindings(dir: string, ctx: HookContext): Promise<boolean> {
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = await loadCache(path);
 	if (!cache) return false;
-	const shown = sortFindings(validFindings(cache.findings).filter((f) => !warnOnce(ctx.env, f.verdict) || !cache.shown.has(findingKey(f))));
+	const shown = sortFindings(validFindings(cache.findings).filter((f) => !warnOnce(ctx.env, f) || !cache.shown.has(findingKey(f))));
 	if (shown.length === 0) return false;
-	const once = shown.filter((f) => warnOnce(ctx.env, f.verdict));
+	const once = shown.filter((f) => warnOnce(ctx.env, f));
 	if (once.length > 0) {
 		for (const f of once) cache.shown.add(findingKey(f));
 		await saveCache(path, cache);
@@ -169,18 +173,15 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 // scan은 결과 전부를 보이므로, once로 설정한 판정의 결과를 보인 것으로 남긴다(다음 프롬프트가 같은 경고를 다시 내지 않게). 새로 남겼으면 true
 function markShown(cache: Cache, env: HookContext['env']): boolean {
 	const before = cache.shown.size;
-	for (const f of validFindings(cache.findings)) if (warnOnce(env, f.verdict)) cache.shown.add(findingKey(f));
+	for (const f of validFindings(cache.findings)) if (warnOnce(env, f)) cache.shown.add(findingKey(f));
 	return cache.shown.size > before;
 }
 
-// 명령 출력용 결과(악성 먼저). 맨 앞 줄바꿈은 commandOutput이 붙이므로 findingsMessage의 것을 뺀다
+// 명령 출력용 결과(악성 → KEV 취약 → 나머지 취약). 맨 앞 줄바꿈은 commandOutput이 붙이므로 findingsMessage의 것을 뺀다
 function scanSummary(findings: Finding[]): string {
 	const shown = sortFindings(validFindings(findings));
 	return shown.length > 0 ? findingsMessage(shown).replace(/^\n/, '') : '✅ vulnwatch: no issues found';
 }
-
-// 악성 먼저(같은 판정끼리는 서버 순서)
-const sortFindings = (findings: Finding[]): Finding[] => [...findings].sort((a, b) => Number(b.verdict === 'malicious') - Number(a.verdict === 'malicious'));
 
 // 이미 로그인했으면 계정만 알리고, 아니면 로그인 링크를 낸다(유효한 요청이 있으면 같은 링크)
 async function loginCommand(server: Server, ctx: HookContext): Promise<void> {

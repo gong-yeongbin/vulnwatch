@@ -1,6 +1,6 @@
 import { type Finding, sortFindings } from './finding';
 
-const f = (id: string | null, over: Partial<Finding>): Finding => ({ verdict: 'vulnerable', package: 'p', version: '1.0.0', id, severity: null, fixed: null, ...over });
+const f = (id: string | null, over: Partial<Finding>): Finding => ({ verdict: 'vulnerable', package: 'p', version: '1.0.0', id, severity: null, fixed: null, known_exploited: false, ...over });
 
 describe('sortFindings', () => {
 	it('악성 → CRITICAL → HIGH → MODERATE → LOW → 정보 없음 (T36)', () => {
@@ -34,5 +34,19 @@ describe('sortFindings', () => {
 			'vulnerable:b-same',
 			'vulnerable:unknown-severity',
 		]);
+	});
+
+	it('악성 → KEV 취약(심각도 → package·id) → 나머지 취약 (T20)', () => {
+		const input = [
+			f('none', {}),
+			f('ke-low', { severity: 'LOW', known_exploited: true }),
+			f('critical', { severity: 'CRITICAL' }),
+			f('ke-high', { severity: 'HIGH', known_exploited: true, package: 'b' }),
+			f('mal', { verdict: 'malicious' }),
+			f('ke-high-a', { severity: 'HIGH', known_exploited: true, package: 'a' }),
+		];
+
+		expect(sortFindings(input).map((x) => x.id)).toEqual(['mal', 'ke-high-a', 'ke-high', 'ke-low', 'critical', 'none']);
+		expect(input[0]?.id).toBe('none');
 	});
 });

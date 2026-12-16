@@ -44,24 +44,29 @@ Claude Code 안에서 입력한다.
 - 문제가 있으면 프롬프트를 입력할 때 경고가 나온다.
 
 ```
-⚠️  vulnwatch: 1 malicious, 1 vulnerable
-  🚨 Malicious flatmap-stream@0.0.1-security
+⚠️  vulnwatch: 1 malicious, 4 vulnerable (❗ 1 known exploited)
+  🚨 [Malicious] flatmap-stream@0.0.1-security
       MAL-2025-20690 — remove this package
-  🔸 Vulnerable lodash@4.17.20 · via express
+  ❗ [Vulnerable] jquery@3.4.1
+      GHSA-jpcq-cgw6-v4j6, MODERATE — fixed in 3.5.0
+      GHSA-257q-pv89-v3xv, MODERATE — fixed in 3.5.0
+      GHSA-gxr4-xjj5-5px2, MODERATE — fixed in 3.5.0
+  🔸 [Vulnerable] lodash@4.17.20 · via express
       GHSA-35jh-r3h4-6jhm, HIGH — fixed in 4.17.21
 ```
 
-- **Malicious**(빨강): 악성 패키지다. 바로 지우고 점검한다. 설치는 막지 않으므로 설치 스크립트가 이미 실행됐을 수 있다.
-- **Vulnerable**(노랑): 알려진 취약점이 있는 버전이다. 패키지@버전마다 머리줄 아래에 취약점을 한 줄씩(심각한 것부터) 보이고, `fixed in` 뒤의 버전 이상으로 올린다. 같은 패키지에 취약점이 여럿이면 그중 가장 높은 `fixed in` 버전이 필요하다.
+- **[Malicious]**(빨강): 악성 패키지다. 바로 지우고 점검한다. 설치는 막지 않으므로 설치 스크립트가 이미 실행됐을 수 있다.
+- **[Vulnerable]**(노랑): 알려진 취약점이 있는 버전이다. 패키지@버전마다 머리줄 아래에 취약점을 한 줄씩(known exploited 먼저, 그다음 심각한 것부터) 보이고, `fixed in` 뒤의 버전 이상으로 올린다. 같은 패키지에 취약점이 여럿이면 그중 가장 높은 `fixed in` 버전이 필요하다.
+- **❗ known exploited**: 실제 공격에 쓰인 것이 확인된 취약점([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))이다. 그 결과 줄만 빨강이고, 이런 취약점이 있는 패키지는 머리줄이 `🔸` 대신 `❗`이며 악성 다음, 다른 취약 패키지보다 먼저 나온다. 먼저 고친다. KEV에 없다고 공격받지 않는다는 뜻은 아니다.
 - `via`: 직접 설치하지 않은 패키지(간접 의존)는 그것을 끌고 오는 직접 의존의 이름을 보인다(둘까지, 나머지는 `+N`). 그 직접 의존을 올리면 고쳐지는 경우가 많다. 직접 의존이면 나오지 않는다.
-- 악성 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다, 취약 경고는 한 번만 나온다(`VULNWATCH_WARN_*`로 바꾼다).
+- 악성 경고와 known exploited 취약 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다, 그 밖의 취약 경고는 한 번만 나온다(`VULNWATCH_WARN_*`로 바꾼다. known exploited 취약은 설정과 상관없이 프롬프트마다).
 
 지원하는 lock 파일: `package-lock.json`, `pnpm-lock.yaml`.
 Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그 폴더에서 Claude Code를 연다.
 
 ## 설정
 
-악성 경고는 프롬프트마다, 취약 경고는 한 번만 낸다. 바꾸려면 Claude Code 설정(`~/.claude/settings.json` 또는 프로젝트의 `.claude/settings.json`)의 `env`에 넣는다.
+악성 경고는 프롬프트마다, 취약 경고는 한 번만 낸다(known exploited 취약은 설정과 상관없이 프롬프트마다). 바꾸려면 Claude Code 설정(`~/.claude/settings.json` 또는 프로젝트의 `.claude/settings.json`)의 `env`에 넣는다.
 
 ```json
 { "env": { "VULNWATCH_WARN_MALICIOUS": "once", "VULNWATCH_WARN_VULNERABLE": "always" } }
@@ -70,7 +75,7 @@ Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그
 | 환경 변수 | 값 | 기본 |
 |---|---|---|
 | `VULNWATCH_WARN_MALICIOUS` | `always`: 프롬프트마다, `once`: 한 번만 | `always` |
-| `VULNWATCH_WARN_VULNERABLE` | `always`: 프롬프트마다, `once`: 한 번만 | `once` |
+| `VULNWATCH_WARN_VULNERABLE` | `always`: 프롬프트마다, `once`: 한 번만(known exploited가 아닌 취약에만) | `once` |
 
 `once`여도 지웠다가 다시 설치하면 다시 경고한다. 그 밖의 값은 기본을 따른다. 설정을 바꾼 뒤에는 새 세션을 연다.
 
@@ -89,12 +94,13 @@ Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그
 
 ## 데이터 출처
 
-[OSV](https://osv.dev)의 npm 데이터를 쓴다.
+[OSV](https://osv.dev)의 npm 데이터와 [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) 목록([피드](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json))을 쓴다. 취약점 ID나 별칭(CVE)이 KEV에 있으면 known exploited로 표시한다.
 
 | ID | 출처 | 라이선스 |
 |---|---|---|
 | `GHSA-…` | [GitHub Advisory Database](https://github.com/github/advisory-database) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `MAL-…` | [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) | [Apache-2.0](https://github.com/ossf/malicious-packages/blob/main/LICENSE) |
+| known exploited | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | [CC0 1.0](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt) |
 
 ## 라이선스
 

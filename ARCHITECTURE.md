@@ -6,23 +6,23 @@ vulnwatch가 어떻게 이어져 있고 왜 이렇게 만들었는지 적는다.
 ## 한눈에
 
 ```
-Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ 서버 ──▶ Postgres (OSV 데이터·사용자·서명 키)
+Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ 서버 ──▶ Postgres (OSV·CISA KEV 데이터·사용자·서명 키)
  (플러그인)     apps/plugin       apps/cli (번들)          apps/server └▶ Valkey (락·일회용 코드)
                                                               ▲
-                                  매일 04:00 KST  OSV 변경분 수집 ┘
+                       매일 04:00 KST  OSV 변경분 → CISA KEV 수집 ┘
 ```
 
 | 구성 | 역할 |
 |---|---|
 | `apps/plugin` | 훅·슬래시 명령 정의. 코드는 없고 `bin/vulnwatch.js`(CLI 번들 복사본, git에 커밋)를 부른다. |
 | `apps/cli` | 서버의 클라이언트. lock을 읽어 이름·버전만 서버에 보내고, 결과를 훅 출력으로 바꾼다. |
-| `apps/server` | 검사 서버이자 OAuth 인가 서버. OSV 데이터를 DB에 두고 판정한다. |
+| `apps/server` | 검사 서버이자 OAuth 인가 서버. OSV·CISA KEV 데이터를 DB에 두고 판정한다. |
 
 ## 검사 흐름
 
 1. 훅이 CLI를 부른다. SessionStart·FileChanged는 검사하고, UserPromptSubmit은 캐시를 읽어 경고를 낸다.
 2. CLI가 lock(`package-lock.json`·`pnpm-lock.yaml`)에서 `이름@버전`만 뽑아 `POST /api/check`로 보낸다(200개씩).
-3. 서버는 DB의 OSV 데이터만 보고 판정한다. 판정은 **악성**(MAL-), **취약**(GHSA 등) 둘이다. 악성이 먼저, 취약은 심각도 순.
+3. 서버는 OSV·CISA KEV 데이터(DB)만 보고 판정한다. 판정은 **악성**(MAL-), **취약**(GHSA 등) 둘이다. 취약 결과의 `known_exploited`는 취약점 id나 별칭(CVE)이 CISA KEV에 있으면 true(악성은 항상 false). 순서는 악성 → known_exploited 취약 → 나머지 취약, 각각 심각도 순.
 4. CLI가 결과를 프로젝트별 캐시(`findings`)에 쓰고, 훅 출력(Claude용 `additionalContext`, 사용자용 `systemMessage`)으로 낸다.
 5. `via`(간접 의존이 어느 직접 의존을 거쳐 들어왔는지)는 CLI가 lock 그래프에서 계산한다. 서버는 모른다.
 
@@ -44,6 +44,7 @@ Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ �
 - 이후 서버가 매일 04:00(Asia/Seoul)에 OSV 변경 목록을 읽어 바뀐 레코드만 반영한다. Valkey 락으로 중복 실행을 막는다.
 - 어디까지 반영했는지는 `collect_state.osv_modified`에만 있다. 수집을 실제로 실행한 시각은 어디에도 남지 않는다.
 - 철회된 레코드는 지우지 않고 `withdrawn`을 채워 검사에서 뺀다.
+- 같은 락 안에서 OSV 다음에 CISA KEV 피드 전체를 받아 `known_exploited_cves`와 비교해 추가·삭제만 반영한다(한 트랜잭션). 기존의 90% 미만이거나 비었으면 반영하지 않는다(OSV 전체 적재와 같은 급감 방어). 두 단계는 따로 실패한다(한쪽이 실패해도 다른 쪽은 돈다).
 
 ## 서버 내부 구조
 
@@ -59,14 +60,14 @@ modules/<기능>/
 infra/              Prisma·Valkey·HTTPS·암호 같은 공용 연결
 ```
 
-모듈: `check`(판정), `collect`(OSV 수집), `oauth`(토큰 발급), `google`(사용자 확인), `account`(세션·사용자), `auth`(가드), `health`.
+모듈: `check`(판정), `collect`(OSV·CISA KEV 수집), `oauth`(토큰 발급), `google`(사용자 확인), `account`(세션·사용자), `auth`(가드), `health`.
 경계는 eslint가 경고로 잡는다. 경고를 없애려면 코드를 옮긴다.
 
 ## 데이터
 
 Postgres는 vulnwatch 전용 database다. 테이블은 두 묶음이다.
 
-- 취약점: `vulnerabilities`(OSV 레코드) · `affected_ranges`(패키지별 영향 범위) · `aliases`(CVE·GHSA 별칭) · `collect_state`.
+- 취약점: `vulnerabilities`(OSV 레코드) · `affected_ranges`(패키지별 영향 범위) · `aliases`(CVE·GHSA 별칭) · `collect_state` · `known_exploited_cves`(CISA KEV의 CVE와 추가일). KEV는 `aliases.alias`로 잇고 FK는 두지 않는다(KEV에는 npm 밖의 CVE가 대부분이고, OSV 레코드가 지워졌다 다시 들어와도 KEV 표시가 남게 하려고).
 - 인증: `users` · `oauth_clients`(CLI 하나) · `refresh_tokens`(해시만) · `signing_keys`.
 
 Valkey는 락과 짧은 수명의 코드에만 쓴다. 키는 모두 `vulnwatch:` 접두사다.
@@ -76,7 +77,7 @@ Valkey는 락과 짧은 수명의 코드에만 쓴다. 키는 모두 `vulnwatch:
 - **fail-open.** 서버·네트워크·인증 어느 쪽이 실패해도 훅은 차단하지 않는다. 보안 도구가 설치와 편집을 막는 쪽이 더 큰 피해라서다. 판정은 서버가 정상 응답했을 때만 낸다.
 - **서버는 DB만 본다(npm registry 조회 없음).** registry 조회가 검사 시간의 대부분이었고 부가 판정이라 뺐다. 판정은 악성·취약 둘이다.
 - **악성도 버전 범위를 그대로 적재.** 특정 버전만 감염된 정상 패키지를 통째로 악성으로 보면 정상 버전 설치까지 막기 때문이다. 버전이 범위인 요청(`package.json`)은 모든 버전을 덮는 신고만 악성으로 보고, 나머지는 설치 뒤 lock으로 잡는다.
-- **훅이 Claude에 넘기는 필드는 제한.** ID·심각도·패키지·버전·수정 버전·판정만. OSV 설명문 같은 외부 텍스트는 프롬프트 인젝션 경로가 되어서 넣지 않는다.
+- **훅이 Claude에 넘기는 필드는 제한.** ID·심각도·known_exploited·패키지·버전·수정 버전·판정만. OSV 설명문 같은 외부 텍스트는 프롬프트 인젝션 경로가 되어서 넣지 않는다.
 - **서버로는 이름·버전만.** 경로·파일 내용·프로젝트 식별자를 보내지 않는다. 프로젝트 해시는 로컬 캐시 파일 이름에만 쓴다.
 - **로그인은 Device Flow 하나, MCP 서버 없음.** 터미널 안에서 끝나는 가장 작은 경로라서다.
 - **lock은 npm·pnpm만.** yarn·bun은 지원하지 않는다. 직접 의존은 루트 package.json이 아니라 lock의 워크스페이스 정보에서 읽는다.

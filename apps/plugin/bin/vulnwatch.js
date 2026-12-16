@@ -7529,6 +7529,7 @@ function toFindings(body) {
       id: stringOrNull(item.id),
       severity: stringOrNull(item.severity),
       fixed: stringOrNull(item.fixed),
+      known_exploited: item.known_exploited === true,
       ...via.length > 0 && { via }
     });
   }
@@ -7760,10 +7761,25 @@ var isControl = (char) => {
 };
 var clean = (value) => [...value].filter((char) => !isControl(char)).join("");
 var viaText = (via) => `${via.slice(0, 2).join(", ")}${via.length > 2 ? ` +${via.length - 2}` : ""}`;
+var isKnownExploited = (finding) => finding.verdict === "vulnerable" && finding.known_exploited;
+var SEVERITY_RANK = /* @__PURE__ */ new Map([
+  ["CRITICAL", 0],
+  ["HIGH", 1],
+  ["MODERATE", 2],
+  ["LOW", 3]
+]);
+var severityRank = (severity) => SEVERITY_RANK.get(severity?.toUpperCase() ?? "") ?? SEVERITY_RANK.size;
+var groupRank = (finding) => finding.verdict === "malicious" ? 0 : isKnownExploited(finding) ? 1 : 2;
+function sortFindings(findings) {
+  return [...findings].sort(
+    (a, b) => groupRank(a) - groupRank(b) || severityRank(a.severity) - severityRank(b.severity) || `${a.package}\0${a.id ?? ""}`.localeCompare(`${b.package}\0${b.id ?? ""}`)
+  );
+}
 function formatFinding(finding) {
   const parts = [finding.verdict, `${finding.package}@${finding.version ?? "?"}`];
   if (finding.id) parts.push(finding.id);
   if (finding.severity) parts.push(finding.severity);
+  if (isKnownExploited(finding)) parts.push("known_exploited");
   if (finding.fixed) parts.push(`fixed=${finding.fixed}`);
   if (finding.via?.length) parts.push(`via=${viaText(finding.via)}`);
   return clean(parts.join(" "));
@@ -8059,7 +8075,7 @@ async function scan(dir, serverUrl, { out }, auth, timeoutMs) {
     out(SKIPPED_MESSAGE);
     return 0;
   }
-  for (const finding of withVia(result.findings, lock.via)) out(formatFinding(finding));
+  for (const finding of sortFindings(withVia(result.findings, lock.via))) out(formatFinding(finding));
   return 0;
 }
 
@@ -8086,11 +8102,11 @@ function findingsOutput(event, findings) {
 var RED = "\x1B[1;31m";
 var YELLOW = "\x1B[1;33m";
 var RESET = "\x1B[0m";
-var SEVERITY_RANK = /* @__PURE__ */ new Map([["CRITICAL", 0], ["HIGH", 1], ["MODERATE", 2], ["LOW", 3]]);
-var rank = (severity) => SEVERITY_RANK.get(severity?.toUpperCase() ?? "") ?? SEVERITY_RANK.size;
 var nameOf = (f) => `${clean(f.package)}@${f.version === null ? "all versions" : clean(f.version)}`;
 var viaOfFinding = (f) => f.via?.length ? ` \xB7 via ${clean(viaText(f.via))}` : "";
-function groupedLines(findings, color, title, detail) {
+var lineOrder = (a, b) => Number(isKnownExploited(b)) - Number(isKnownExploited(a)) || severityRank(a.severity) - severityRank(b.severity);
+var groupOrder = (a, b) => Number(b.some(isKnownExploited)) - Number(a.some(isKnownExploited)) || Math.min(...a.map((f) => severityRank(f.severity))) - Math.min(...b.map((f) => severityRank(f.severity)));
+function groupedLines(findings, color, emoji, label, detail) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
     const key = `${f.package}@${f.version ?? ""}`;
@@ -8098,18 +8114,22 @@ function groupedLines(findings, color, title, detail) {
     if (group) group.push(f);
     else groups.set(key, [f]);
   }
-  const sorted = [...groups.values()].map((group) => group.sort((a, b) => rank(a.severity) - rank(b.severity))).sort((a, b) => rank(a[0].severity) - rank(b[0].severity));
-  return sorted.flatMap((group) => [`  ${color}${title} ${nameOf(group[0])}${viaOfFinding(group[0])}${RESET}`, ...group.map((f) => `      ${color}${detail(f)}${RESET}`)]);
+  const sorted = [...groups.values()].map((group) => group.sort(lineOrder)).sort(groupOrder);
+  return sorted.flatMap((group) => [
+    `  ${color}${group.some(isKnownExploited) ? "\u2757" : emoji} ${label} ${nameOf(group[0])}${viaOfFinding(group[0])}${RESET}`,
+    ...group.map((f) => `      ${isKnownExploited(f) ? RED : color}${detail(f)}${RESET}`)
+  ]);
 }
 var vulnerableDetail = (f) => `${[f.id ?? "unknown id", f.severity].filter(Boolean).map((v) => clean(v)).join(", ")} \u2014 ${f.fixed ? `fixed in ${clean(f.fixed)}` : "no fix available"}`;
 var maliciousDetail = (f) => `${clean(f.id ?? "unknown id")} \u2014 remove this package`;
 function findingsMessage(findings) {
   const lines = [
-    ...groupedLines(findings.filter((f) => f.verdict === "malicious"), RED, "\u{1F6A8} Malicious", maliciousDetail),
-    ...groupedLines(findings.filter((f) => f.verdict !== "malicious"), YELLOW, "\u{1F538} Vulnerable", vulnerableDetail)
+    ...groupedLines(findings.filter((f) => f.verdict === "malicious"), RED, "\u{1F6A8}", "[Malicious]", maliciousDetail),
+    ...groupedLines(findings.filter((f) => f.verdict !== "malicious"), YELLOW, "\u{1F538}", "[Vulnerable]", vulnerableDetail)
   ];
   const malicious = findings.filter((f) => f.verdict === "malicious").length;
-  const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(", ");
+  const exploited = findings.filter(isKnownExploited).length;
+  const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(", ") + (exploited ? ` (\u2757 ${exploited} known exploited)` : "");
   return ["", `${RED}\u26A0\uFE0F  vulnwatch: ${counts}${RESET}`, ...lines].join("\n");
 }
 var messageOutput = (message) => JSON.stringify({ systemMessage: `
@@ -8317,7 +8337,11 @@ function pruneShown(cache) {
   const current = new Set(cache.findings.map(findingKey));
   cache.shown = new Set([...cache.shown].filter((key) => current.has(key)));
 }
-var warnOnce = (env, verdict) => verdict === "malicious" ? env.VULNWATCH_WARN_MALICIOUS === "once" : env.VULNWATCH_WARN_VULNERABLE !== "always";
+var warnOnce = (env, finding) => {
+  if (finding.verdict === "malicious") return env.VULNWATCH_WARN_MALICIOUS === "once";
+  if (isKnownExploited(finding)) return false;
+  return env.VULNWATCH_WARN_VULNERABLE !== "always";
+};
 var SCAN_INTERVAL_MS = 6 * 60 * 60 * 1e3;
 var SCAN_COOLDOWN_MS = 5 * 60 * 1e3;
 var scannedRecently = (cache, lockPackages, now, withinMs) => {
@@ -8369,9 +8393,9 @@ async function showFindings(dir, ctx) {
   const path = await cachePath(dir, ctx.env, ctx.home);
   const cache = await loadCache(path);
   if (!cache) return false;
-  const shown = sortFindings(validFindings(cache.findings).filter((f) => !warnOnce(ctx.env, f.verdict) || !cache.shown.has(findingKey(f))));
+  const shown = sortFindings(validFindings(cache.findings).filter((f) => !warnOnce(ctx.env, f) || !cache.shown.has(findingKey(f))));
   if (shown.length === 0) return false;
-  const once = shown.filter((f) => warnOnce(ctx.env, f.verdict));
+  const once = shown.filter((f) => warnOnce(ctx.env, f));
   if (once.length > 0) {
     for (const f of once) cache.shown.add(findingKey(f));
     await saveCache(path, cache);
@@ -8411,14 +8435,13 @@ async function scanCommand(server, dir, ctx) {
 }
 function markShown(cache, env) {
   const before = cache.shown.size;
-  for (const f of validFindings(cache.findings)) if (warnOnce(env, f.verdict)) cache.shown.add(findingKey(f));
+  for (const f of validFindings(cache.findings)) if (warnOnce(env, f)) cache.shown.add(findingKey(f));
   return cache.shown.size > before;
 }
 function scanSummary(findings) {
   const shown = sortFindings(validFindings(findings));
   return shown.length > 0 ? findingsMessage(shown).replace(/^\n/, "") : "\u2705 vulnwatch: no issues found";
 }
-var sortFindings = (findings) => [...findings].sort((a, b) => Number(b.verdict === "malicious") - Number(a.verdict === "malicious"));
 async function loginCommand(server, ctx) {
   const loaded = await server.store.load(server.url);
   if (loaded) {

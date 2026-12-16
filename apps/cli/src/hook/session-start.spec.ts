@@ -11,7 +11,7 @@ import { findingsMessage } from './output';
 import { SCAN_COOLDOWN_MS, SCAN_INTERVAL_MS } from './session-start';
 
 type Sent = { name: string; version?: string };
-const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21' });
+const vuln = (id: string) => ({ verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id, severity: 'HIGH', fixed: '4.17.21', known_exploited: false });
 const LINE_1 = 'vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21';
 const LINE_2 = 'vulnerable lodash@4.17.20 GHSA-test-0002 HIGH fixed=4.17.21';
 
@@ -157,7 +157,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		await start();
 		expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
 		const [message] = (await prompt()).json;
-		expect(message!.systemMessage).toContain('🔸 Vulnerable lodash@4.17.20 · via a');
+		expect(message!.systemMessage).toContain('🔸 [Vulnerable] lodash@4.17.20 · via a');
 		expect(message!.hookSpecificOutput?.additionalContext).toBe(`${LINE_1} via=a`);
 
 		// 직접 의존이 바뀌면(b도 직접 의존) 새로 검사하지 않아도 via를 고친다
@@ -201,6 +201,84 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect(sent).toEqual([]);
 	});
 
+	describe('공격이 확인된 취약점(known_exploited)', () => {
+		const result = (name: string, verdict: string, severity: string | null, known_exploited: boolean) => ({ verdict, package: name, version: '1.0.0', id: `ID-${name}`, severity, fixed: null, known_exploited });
+		const promptWith = (env: Record<string, string> = {}, text = 'hi') => runHookCommand('user-prompt-submit', { cwd: project, prompt: text, session_id: 's1' }, { home: join(root, 'home'), cache, env });
+		const lines = async (env?: Record<string, string>) => (await promptWith(env)).json.map((j) => j.hookSpecificOutput?.additionalContext);
+		const M = 'malicious m@1.0.0 ID-m';
+		const K = 'vulnerable k@1.0.0 ID-k HIGH known_exploited';
+		const N = 'vulnerable n@1.0.0 ID-n HIGH';
+
+		it('KEV 취약은 설정 없이 프롬프트마다, 그 밖은 기존 반복 설정 그대로 (T45)', async () => {
+			let nExploited = false;
+			let mExploited = false;
+			server.use(http.post(`${SERVER}/api/check`, () => HttpResponse.json({ results: [result('m', 'malicious', null, mExploited), result('k', 'vulnerable', 'HIGH', true), result('n', 'vulnerable', 'HIGH', nExploited)] })));
+			await writeLock({ k: '1.0.0', n: '1.0.0', m: '1.0.0' });
+			const fresh = async () => {
+				await rm(cache, { recursive: true, force: true });
+				await start();
+			};
+
+			// (1) 기본: 첫 번째 셋 다, 그 뒤 악성과 KEV만
+			await fresh();
+			expect(await lines()).toEqual([`${M}\n${K}\n${N}`]);
+			expect(await lines()).toEqual([`${M}\n${K}`]);
+			expect(await lines()).toEqual([`${M}\n${K}`]);
+			// (3) shown에 KEV 키는 없고 n의 키는 있다
+			const path = await cachePath(project, { XDG_CACHE_HOME: cache }, join(root, 'home'));
+			expect([...(await loadCache(path))!.shown]).toEqual([JSON.stringify(['vulnerable', 'n', '1.0.0', 'ID-n'])]);
+			// (4)(5) n이 KEV가 되고 전체 검사(쿨다운 밖)를 하면 바로 다음 프롬프트부터 매번
+			nExploited = true;
+			await setScannedAt(NOW - SCAN_COOLDOWN_MS);
+			expect((await promptWith({}, '/vulnwatch:scan')).json[0]!.continue).toBe(false);
+			const NK = `${N} known_exploited`;
+			expect(await lines()).toEqual([`${M}\n${K}\n${NK}`]);
+			expect(await lines()).toEqual([`${M}\n${K}\n${NK}`]);
+
+			// (2) 둘 다 once: 첫 번째 셋 다, 그 뒤 KEV만
+			nExploited = false;
+			await fresh();
+			const bothOnce = { VULNWATCH_WARN_MALICIOUS: 'once', VULNWATCH_WARN_VULNERABLE: 'once' };
+			expect(await lines(bothOnce)).toEqual([`${M}\n${K}\n${N}`]);
+			expect(await lines(bothOnce)).toEqual([K]);
+			expect(await lines(bothOnce)).toEqual([K]);
+			// 모르는 값이어도 KEV는 매번(취약은 기본 once라 n은 이미 보였다)
+			expect(await lines({ VULNWATCH_WARN_VULNERABLE: 'ALWAYS' })).toEqual([`${M}\n${K}`]);
+
+			// (6) 악성의 known_exploited는 보지 않는다: once면 한 번만
+			mExploited = true;
+			await fresh();
+			const malOnce = { VULNWATCH_WARN_MALICIOUS: 'once' };
+			expect(await lines(malOnce)).toEqual([`${M}\n${K}\n${N}`]);
+			expect(await lines(malOnce)).toEqual([K]);
+		});
+
+		it('캐시 순서와 상관없이 프롬프트·/vulnwatch:scan(캐시 재사용) 모두 악성 → KEV 취약 → 나머지 취약 (T27)', async () => {
+			await writeLock({ low: '1.0.0', ke: '1.0.0', mal: '1.0.0', crit: '1.0.0' });
+			const findings = [result('low', 'vulnerable', 'LOW', false), result('ke', 'vulnerable', 'MODERATE', true), result('mal', 'malicious', null, false), result('crit', 'vulnerable', 'CRITICAL', false)];
+			const path = await cachePath(project, { XDG_CACHE_HOME: cache }, join(root, 'home'));
+			await saveCache(path, { checked: new Set(['low@1.0.0', 'ke@1.0.0', 'mal@1.0.0', 'crit@1.0.0']), findings: findings as never, shown: new Set(), scannedAt: NOW });
+
+			expect(await lines()).toEqual([['malicious mal@1.0.0 ID-mal', 'vulnerable ke@1.0.0 ID-ke MODERATE known_exploited', 'vulnerable crit@1.0.0 ID-crit CRITICAL', 'vulnerable low@1.0.0 ID-low LOW'].join('\n')]);
+			const stop = (await promptWith({}, '/vulnwatch:scan')).json[0]!.stopReason!;
+			expect(stop).toContain('reusing the results');
+			expect(stop.split('\n').filter((line) => line.includes('] ')).map((line) => ['\u001b[1;31m', '\u001b[1;33m', '\u001b[0m'].reduce((text, code) => text.replaceAll(code, ''), line))).toEqual([
+				'  🚨 [Malicious] mal@1.0.0',
+				'  ❗ [Vulnerable] ke@1.0.0',
+				'  🔸 [Vulnerable] crit@1.0.0',
+				'  🔸 [Vulnerable] low@1.0.0',
+			]);
+			expect(sent).toEqual([]);
+		});
+
+		it('간접 의존의 KEV 결과는 캐시에 via와 known_exploited가 함께 남는다 (T38)', async () => {
+			server.use(http.post(`${SERVER}/api/check`, () => HttpResponse.json({ results: [{ ...vuln('GHSA-35jh-r3h4-6jhm'), known_exploited: true }] })));
+			await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
+			await start();
+			expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), known_exploited: true, via: ['a'] }]);
+		});
+	});
+
 	describe('/vulnwatch:scan', () => {
 		const scan = (store?: MemoryStore, prompt = '/vulnwatch:scan') =>
 			runHookCommand('user-prompt-submit', { cwd: project, prompt, session_id: 's1' }, { home: join(root, 'home'), cache, store });
@@ -230,7 +308,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		it('결과에 경유하는 직접 의존(via)을 달아 낸다', async () => {
 			await writeFile(join(project, 'package-lock.json'), viaLock(['a']));
 			const { json } = await scan();
-			expect(json[0]!.stopReason).toContain('🔸 Vulnerable lodash@4.17.20 · via a');
+			expect(json[0]!.stopReason).toContain('🔸 [Vulnerable] lodash@4.17.20 · via a');
 			expect((await readCacheFile(cache))?.findings).toEqual([{ ...vuln('GHSA-35jh-r3h4-6jhm'), via: ['a'] }]);
 		});
 

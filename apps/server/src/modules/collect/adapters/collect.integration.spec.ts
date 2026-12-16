@@ -2,26 +2,33 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { arrayBufferOf, osvFixture, readFixture } from '../../../../test/fixtures';
+import { arrayBufferOf, kevFixture, osvFixture, readFixture } from '../../../../test/fixtures';
 import { HttpsClient } from '@/infra/https/https.client';
+import { PrismaAdvisoryReader } from '@/modules/check/adapters/prisma-advisory.reader';
 import { PrismaService } from '@/infra/prisma/prisma.service';
+import { KevUpdateService } from '../kev-update.service';
 import { OsvImportService } from '../osv-import.service';
 import { OsvUpdateService } from '../osv-update.service';
+import { CisaKevSource, KEV_FEED_URL } from './cisa-kev.source';
 import { OSV_BASE_URL, OsvStorageSource } from './osv-storage.source';
+import { PrismaKnownExploitedRepository } from './prisma-known-exploited.repository';
 import { OSV_CURSOR, PrismaVulnerabilityRepository } from './prisma-vulnerability.repository';
 
 // 실제 vulnwatch database와 실제 adapter로 수집 전체를 본다. 외부 요청은 msw가 fixture로 응답한다
-// (`pnpm docker:up && pnpm db:deploy` 선행). vulnerabilities 테이블을 비우고 쓰므로 이 테이블은 이 파일만 건드린다
+// (`pnpm docker:up && pnpm db:deploy` 선행). vulnerabilities·known_exploited_cves 테이블을 비우고 쓴다(e2e도 비우고 쓴다, 파일은 차례로 돈다)
 describe('수집 (통합)', () => {
 	const prisma = new PrismaService(new ConfigService({ DATABASE_URL: process.env.DATABASE_URL }));
 	const https = new HttpsClient();
 	const vulnerabilities = new PrismaVulnerabilityRepository(prisma);
 	const osvSource = new OsvStorageSource(https);
+	const knownExploited = new PrismaKnownExploitedRepository(prisma);
+	const kevUpdate = () => new KevUpdateService(new CisaKevSource(https), knownExploited).update();
 
 	let dump = 'all.zip';
 	let modified = '';
 	let failingRecord: string | null = null;
 	let missingRecord: string | null = null;
+	let kevResponse: () => Response = () => HttpResponse.json(kevFixture() as object);
 	const server = setupServer(
 		http.get(`${OSV_BASE_URL}/all.zip`, () => HttpResponse.arrayBuffer(arrayBufferOf(readFixture('osv', dump)))),
 		http.get(`${OSV_BASE_URL}/modified_id.csv`, () => HttpResponse.text(modified)),
@@ -30,6 +37,7 @@ describe('수집 (통합)', () => {
 			if (id === missingRecord) return new HttpResponse(null, { status: 404 });
 			return id === failingRecord ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(osvFixture(id) as object);
 		}),
+		http.get(KEV_FEED_URL, () => kevResponse()),
 	);
 
 	const snapshot = async () => ({
@@ -44,6 +52,7 @@ describe('수집 (통합)', () => {
 		vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
 		await prisma.vulnerabilities.deleteMany();
 		await prisma.collect_state.deleteMany({ where: { name: OSV_CURSOR } });
+		await prisma.known_exploited_cves.deleteMany();
 	});
 
 	afterAll(async () => {
@@ -117,6 +126,82 @@ describe('수집 (통합)', () => {
 			expect(await prisma.affected_ranges.count({ where: { vulnerability_id: 'GHSA-p6mc-m468-83gw' } })).toBe(0);
 			expect(after.cursor).toEqual(new Date('2026-12-06T00:00:00Z'));
 			missingRecord = null;
+		});
+	});
+
+	describe('KEV', () => {
+		const day = (value: string) => new Date(`${value}T00:00:00Z`);
+		const rows = () => prisma.known_exploited_cves.findMany({ orderBy: { cve: 'asc' } });
+		type Feed = { vulnerabilities: { cveID: string; dateAdded: string }[] };
+		const fixture = () => kevFixture() as Feed;
+
+		beforeEach(() => prisma.known_exploited_cves.deleteMany());
+		afterAll(() => (kevResponse = () => HttpResponse.json(kevFixture() as object)));
+
+		it('저장소: 추가·삭제만 반영하고 남은 행은 그대로 둔다 (T7)', async () => {
+			await knownExploited.applyChanges([{ cve: 'CVE-2021-0001', dateAdded: day('2021-01-01') }, { cve: 'CVE-2021-0002', dateAdded: day('2021-01-02') }], []);
+
+			await knownExploited.applyChanges([{ cve: 'CVE-2022-0003', dateAdded: day('2022-03-04') }], ['CVE-2021-0001']);
+
+			expect(await rows()).toEqual([
+				{ cve: 'CVE-2021-0002', date_added: day('2021-01-02') },
+				{ cve: 'CVE-2022-0003', date_added: day('2022-03-04') },
+			]);
+			expect((await knownExploited.cves()).sort()).toEqual(['CVE-2021-0002', 'CVE-2022-0003']);
+		});
+
+		it('저장소: 중간에 실패하면 삭제도 되돌린다 (T8)', async () => {
+			await knownExploited.applyChanges([{ cve: 'CVE-2021-0002', dateAdded: day('2021-01-02') }, { cve: 'CVE-2022-0003', dateAdded: day('2022-03-04') }], []);
+			const before = await rows();
+
+			await expect(knownExploited.applyChanges([{ cve: 'CVE-2022-0003', dateAdded: day('2022-03-04') }], ['CVE-2021-0002'])).rejects.toThrow();
+			expect(await rows()).toEqual(before);
+		});
+
+		it('갱신: 첫 적재, 변경분, 받지 못함·JSON 아님·급감이면 그대로 (T12)', async () => {
+			kevResponse = () => HttpResponse.json(fixture());
+			expect(await kevUpdate()).toEqual({ added: 3, removed: 0, skipped: 0 });
+			expect(await rows()).toEqual(
+				fixture()
+					.vulnerabilities.map((v) => ({ cve: v.cveID, date_added: day(v.dateAdded) }))
+					.sort((a, b) => a.cve.localeCompare(b.cve)),
+			);
+
+			const [dropped, ...kept] = fixture().vulnerabilities;
+			kevResponse = () => HttpResponse.json({ vulnerabilities: [...kept, { cveID: 'CVE-2026-0001', dateAdded: '2026-12-16' }] });
+			expect(await kevUpdate()).toEqual({ added: 1, removed: 1, skipped: 0 });
+			const after = await rows();
+			expect(after.map((r) => r.cve)).toEqual([...kept.map((v) => v.cveID), 'CVE-2026-0001'].sort());
+			expect(after.some((r) => r.cve === dropped!.cveID)).toBe(false);
+
+			for (const response of [() => new HttpResponse(null, { status: 500 }), () => HttpResponse.html('<html></html>'), () => HttpResponse.json({ vulnerabilities: kept.slice(0, 1) })]) {
+				kevResponse = response;
+				await expect(kevUpdate()).rejects.toThrow();
+				expect(await rows()).toEqual(after);
+			}
+		});
+
+		it('OSV 변경분이 취약점을 지우고 다시 넣어도 KEV 표시가 남는다 (T32)', async () => {
+			dump = 'all.zip';
+			await new OsvImportService(osvSource, vulnerabilities).importAll(new Date('2026-12-07T00:00:00Z'));
+			await knownExploited.applyChanges([{ cve: 'CVE-2020-8203', dateAdded: day('2021-01-01') }], []);
+			const before = await rows();
+			modified = '2026-12-08T00:00:00Z,GHSA-p6mc-m468-83gw';
+
+			expect(await new OsvUpdateService(osvSource, vulnerabilities).update()).toEqual({ updated: 1, skipped: 0, removed: 0 });
+			expect(await rows()).toEqual(before);
+			const lodash = await new PrismaAdvisoryReader(prisma).findByPackages(['lodash']);
+			expect(lodash.length).toBeGreaterThan(0);
+			expect(lodash.every((a) => a.known_exploited)).toBe(true);
+		});
+
+		it('OSV 전체 적재는 KEV 테이블을 건드리지 않는다 (T33)', async () => {
+			await knownExploited.applyChanges([{ cve: 'CVE-2020-8203', dateAdded: day('2021-01-01') }, { cve: 'CVE-2021-44228', dateAdded: day('2021-12-10') }], []);
+			const before = await rows();
+			dump = 'all.zip';
+
+			await new OsvImportService(osvSource, vulnerabilities).importAll();
+			expect(await rows()).toEqual(before);
 		});
 	});
 });
