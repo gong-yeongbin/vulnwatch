@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/gong-yeongbin/vulnwatch/compare/v0.2.0...v0.2.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* 토큰 발급 때 해당 사용자의 만료된 refresh_tokens 행 삭제 ([e5e8a31](https://github.com/gong-yeongbin/vulnwatch/commit/e5e8a314e2d962ce9addd457893aa23a05f982f1))
+
 ## [0.2.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.1.2...v0.2.0) (2026-12-16)
 
 
