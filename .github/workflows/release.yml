@@ -1,0 +1,25 @@
+# release-please(release-please-config.json). main에 커밋이 쌓이면 릴리스 PR을 열고 갱신하며, 그 PR을 병합하면 태그 v<버전>과 GitHub 릴리스를 만든다.
+# 버전은 플러그인·CLI 버전 하나다(version.txt·plugin.json·apps/cli/package.json). 커밋 type으로 정한다(fix→패치, feat→마이너).
+# 서버·infra·공유 설정·CI만 바꾼 커밋은 버전에 넣지 않는다(exclude-paths). 서버 배포는 deploy.yml
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: googleapis/release-please-action@v4

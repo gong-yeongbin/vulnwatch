@@ -8,6 +8,8 @@ vulnwatch(JS 의존성 보안 검사 서버와 Claude Code 훅용 CLI) 전용 �
 - `.claude-plugin/marketplace.json`: 레포 루트를 플러그인 마켓플레이스로 쓴다(`./apps/plugin`).
 - `packages/{eslint-config,typescript-config}`: 공유 설정.
 - `.github/workflows/ci.yml`: PR마다 아래 완료 기준 + 서버 e2e.
+- `.github/workflows/release.yml`: release-please(`release-please-config.json`). main 커밋으로 릴리스 PR을 열고, 병합하면 태그 `v<버전>`과 GitHub 릴리스를 만든다.
+  버전은 플러그인·CLI 하나(`version.txt`·`plugin.json`·`apps/cli/package.json`)이고 커밋 type으로 정한다. 직접 올리지 않는다.
 
 ## 문서
 
