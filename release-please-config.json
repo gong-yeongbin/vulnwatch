@@ -5,7 +5,7 @@
 	"packages": {
 		".": {
 			"release-type": "simple",
-			"exclude-paths": ["apps/server", "infra", "packages", ".github"],
+			"exclude-paths": ["infra", "packages", ".github"],
 			"extra-files": [
 				{ "type": "json", "path": "apps/plugin/.claude-plugin/plugin.json", "jsonpath": "$.version" },
 				{ "type": "json", "path": "apps/cli/package.json", "jsonpath": "$.version" }
