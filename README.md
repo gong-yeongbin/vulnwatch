@@ -1,47 +1,49 @@
 # vulnwatch
 
-Claude Code에서 JS 프로젝트의 악성·취약 패키지를 경고해 주는 플러그인.
+[한국어](README.ko.md) | **English**
 
-## 요구 사항
+A Claude Code plugin that warns you about malicious and vulnerable packages in your JS projects.
+
+## Requirements
 
 - Claude Code
-- Node 24 이상
-- Google 계정(로그인용)
+- Node 24 or later
+- A Google account (for login)
 
-## 설치
+## Installation
 
-Claude Code 안에서 입력한다.
+Run these inside Claude Code:
 
 ```
 /plugin marketplace add gong-yeongbin/vulnwatch
 /plugin install vulnwatch@vulnwatch
 ```
 
-설치가 끝나면 새 세션을 연다. 따로 설치할 CLI는 없다(플러그인에 들어 있다).
+Once installed, open a new session. There is no separate CLI to install (it ships with the plugin).
 
-## 로그인
+## Login
 
-설치 뒤 첫 프롬프트를 입력하면 그 프롬프트는 막히고 아래 안내가 나온다.
+After installation, your first prompt is blocked and the following notice appears:
 
 ```
 🔐 vulnwatch needs authentication...
 ```
 
-1. 안내 글자를 클릭해 브라우저를 열고 Google로 로그인한다.
-   클릭이 안 되는 터미널이면 `/vulnwatch:login`을 입력한다(주소를 보여 주고 브라우저로 연다).
-2. **승인**을 누른다. 내가 Claude Code에서 연 링크일 때만 승인한다.
-3. Claude Code로 돌아와 프롬프트를 다시 보낸다. "vulnwatch에 연결했습니다"가 나오면 끝이다.
+1. Click the notice text to open your browser and log in with Google.
+   If your terminal does not support clickable links, enter `/vulnwatch:login` (it shows the URL and opens it in your browser).
+2. Click **Approve**. Only approve if you opened the link yourself from Claude Code.
+3. Go back to Claude Code and send your prompt again. You are done when you see "vulnwatch에 연결했습니다" (connected to vulnwatch).
 
-- 로그인은 PC마다 한 번이다. 30일 동안 쓰지 않으면 다시 안내가 나온다.
-- 링크는 5분 동안 유효하다. 지나면 `/vulnwatch:login`으로 다시 받는다.
+- You log in once per machine. If you don't use it for 30 days, you will be asked again.
+- The link is valid for 5 minutes. After that, get a new one with `/vulnwatch:login`.
 
-## 사용
+## Usage
 
-할 일은 없다. 평소처럼 Claude Code를 쓰면 된다.
+There is nothing to do. Just use Claude Code as usual.
 
-- 세션을 열 때 프로젝트의 lock 파일 전체를 검사한다.
-- `package.json`이나 lock 파일이 바뀌면 새로 들어온 패키지를 검사한다. Claude가 설치했든, `!` 명령이나 다른 터미널에서 직접 설치했든 같다.
-- 문제가 있으면 프롬프트를 입력할 때 경고가 나온다.
+- When a session opens, it scans every package in the project's lock file.
+- When `package.json` or a lock file changes, it scans the newly added packages. This works the same whether Claude installed them, or you installed them yourself with a `!` command or in another terminal.
+- If there is a problem, a warning appears when you enter a prompt.
 
 ```
 ⚠️  vulnwatch: 1 malicious, 4 vulnerable (❗ 1 known exploited)
@@ -55,53 +57,53 @@ Claude Code 안에서 입력한다.
       GHSA-35jh-r3h4-6jhm, HIGH — fixed in 4.17.21
 ```
 
-- **[Malicious]**(빨강): 악성 패키지다. 바로 지우고 점검한다. 설치는 막지 않으므로 설치 스크립트가 이미 실행됐을 수 있다.
-- **[Vulnerable]**(노랑): 알려진 취약점이 있는 버전이다. 패키지@버전마다 머리줄 아래에 취약점을 한 줄씩(known exploited 먼저, 그다음 심각한 것부터) 보이고, `fixed in` 뒤의 버전 이상으로 올린다. 같은 패키지에 취약점이 여럿이면 그중 가장 높은 `fixed in` 버전이 필요하다.
-- **❗ known exploited**: 실제 공격에 쓰인 것이 확인된 취약점([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))이다. 그 결과 줄만 빨강이고, 이런 취약점이 있는 패키지는 머리줄이 `🔸` 대신 `❗`이며 악성 다음, 다른 취약 패키지보다 먼저 나온다. 먼저 고친다. KEV에 없다고 공격받지 않는다는 뜻은 아니다.
-- `via`: 직접 설치하지 않은 패키지(간접 의존)는 그것을 끌고 오는 직접 의존의 이름을 보인다(둘까지, 나머지는 `+N`). 그 직접 의존을 올리면 고쳐지는 경우가 많다. 직접 의존이면 나오지 않는다.
-- 악성 경고와 known exploited 취약 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다, 그 밖의 취약 경고는 한 번만 나온다(`VULNWATCH_WARN_*`로 바꾼다. known exploited 취약은 설정과 상관없이 프롬프트마다).
+- **[Malicious]** (red): a malicious package. Remove it right away and check your system. Installation is not blocked, so its install scripts may already have run.
+- **[Vulnerable]** (yellow): a version with known vulnerabilities. Under the header line for each package@version, each vulnerability is listed on its own line (known exploited first, then by severity). Upgrade to the version after `fixed in` or later. If a package has several vulnerabilities, you need the highest `fixed in` version among them.
+- **❗ known exploited**: a vulnerability confirmed to have been used in real attacks ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)). Only that result line is red. A package with such a vulnerability gets `❗` instead of `🔸` in its header and is listed right after malicious packages, before other vulnerable ones. Fix these first. Not being in KEV does not mean a vulnerability is not being exploited.
+- `via`: for packages you did not install directly (indirect dependencies), it shows the name of the direct dependency that pulls them in (up to two, the rest as `+N`). Upgrading that direct dependency often fixes it. It is not shown for direct dependencies.
+- Malicious warnings and known exploited vulnerable warnings appear on every prompt until you remove the package or upgrade to a fixed version. Other vulnerable warnings appear only once (change this with `VULNWATCH_WARN_*`; known exploited vulnerabilities appear on every prompt regardless of the setting).
 
-지원하는 lock 파일: `package-lock.json`, `pnpm-lock.yaml`.
-Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그 폴더에서 Claude Code를 연다.
+Supported lock files: `package-lock.json`, `pnpm-lock.yaml`.
+Only files in the folder where you opened Claude Code are checked. For an app inside a monorepo, open Claude Code in that app's folder.
 
-## 설정
+## Settings
 
-악성 경고는 프롬프트마다, 취약 경고는 한 번만 낸다(known exploited 취약은 설정과 상관없이 프롬프트마다). 바꾸려면 Claude Code 설정(`~/.claude/settings.json` 또는 프로젝트의 `.claude/settings.json`)의 `env`에 넣는다.
+Malicious warnings appear on every prompt, and vulnerable warnings appear only once (known exploited vulnerabilities appear on every prompt regardless of the setting). To change this, add the values to `env` in your Claude Code settings (`~/.claude/settings.json` or the project's `.claude/settings.json`).
 
 ```json
 { "env": { "VULNWATCH_WARN_MALICIOUS": "once", "VULNWATCH_WARN_VULNERABLE": "always" } }
 ```
 
-| 환경 변수 | 값 | 기본 |
+| Environment variable | Values | Default |
 |---|---|---|
-| `VULNWATCH_WARN_MALICIOUS` | `always`: 프롬프트마다, `once`: 한 번만 | `always` |
-| `VULNWATCH_WARN_VULNERABLE` | `always`: 프롬프트마다, `once`: 한 번만(known exploited가 아닌 취약에만) | `once` |
+| `VULNWATCH_WARN_MALICIOUS` | `always`: on every prompt, `once`: only once | `always` |
+| `VULNWATCH_WARN_VULNERABLE` | `always`: on every prompt, `once`: only once (applies only to vulnerabilities that are not known exploited) | `once` |
 
-`once`여도 지웠다가 다시 설치하면 다시 경고한다. 그 밖의 값은 기본을 따른다. 설정을 바꾼 뒤에는 새 세션을 연다.
+Even with `once`, you are warned again if you remove a package and install it again. Any other value falls back to the default. Open a new session after changing the settings.
 
-## 명령
+## Commands
 
-| 명령 | 하는 일 |
+| Command | What it does |
 |---|---|
-| `/vulnwatch:scan` | 지금 폴더의 lock 파일을 바로 검사해 결과를 모두 보여 준다 |
-| `/vulnwatch:status` | 서버 주소, 로그인 계정, 토큰 만료 시각을 보여 준다 |
-| `/vulnwatch:login` | 로그인 링크를 다시 받고 브라우저로 연다 |
+| `/vulnwatch:scan` | Scans the lock file in the current folder right away and shows all results |
+| `/vulnwatch:status` | Shows the server URL, the logged-in account and the token expiry time |
+| `/vulnwatch:login` | Gets a new login link and opens it in your browser |
 
-## 보내는 정보
+## What is sent
 
-서버로는 **패키지 이름과 버전만** 보낸다. 소스 코드, 파일 경로, 프로젝트 이름은 보내지 않는다.
-서버가 응답하지 않거나 로그인하지 않았으면 검사를 건너뛰고, 작업은 그대로 진행된다.
+Only **package names and versions** are sent to the server. Source code, file paths and project names are not sent.
+If the server does not respond or you are not logged in, the scan is skipped and your work continues as usual.
 
-## 데이터 출처
+## Data sources
 
-[OSV](https://osv.dev)의 npm 데이터와 [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) 목록([피드](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json))을 쓴다. 취약점 ID나 별칭(CVE)이 KEV에 있으면 known exploited로 표시한다.
+vulnwatch uses npm data from [OSV](https://osv.dev) and the [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog ([feed](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)). A vulnerability is marked known exploited if its ID or an alias (CVE) is in KEV.
 
-| ID | 출처 | 라이선스 |
+| ID | Source | License |
 |---|---|---|
 | `GHSA-…` | [GitHub Advisory Database](https://github.com/github/advisory-database) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `MAL-…` | [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) | [Apache-2.0](https://github.com/ossf/malicious-packages/blob/main/LICENSE) |
 | known exploited | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | [CC0 1.0](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt) |
 
-## 라이선스
+## License
 
 [MIT](LICENSE)
