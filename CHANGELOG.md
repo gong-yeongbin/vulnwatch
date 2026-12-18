@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.2.2...v0.3.0) (2026-12-18)
+
+
+### Features
+
+* 서버 루트(GET /)를 GitHub 레포로 302 리디렉션 ([aaaff83](https://github.com/gong-yeongbin/vulnwatch/commit/aaaff830054816f6f798dcce2a7e24f686186570))
+
 ## [0.2.2](https://github.com/gong-yeongbin/vulnwatch/compare/v0.2.1...v0.2.2) (2026-12-17)
 
 
