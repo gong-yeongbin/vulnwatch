@@ -5,7 +5,7 @@ vulnwatch(JS 의존성 보안 검사 서버와 Claude Code 훅용 CLI) 전용 �
 - `apps/server`: JS 의존성 보안 검사 서버(NestJS). 규칙은 `apps/server/CLAUDE.md`.
 - `apps/cli`: `vulnwatch` CLI(서버의 클라이언트, esbuild 단일 번들). 규칙은 `apps/cli/README.md`.
 - `apps/plugin`: Claude Code 플러그인(매니페스트·`hooks/hooks.json`·`commands/`(`/vulnwatch:login`·`/vulnwatch:status`·`/vulnwatch:scan`, 처리는 UserPromptSubmit 훅)). MCP 서버는 두지 않는다(로그인은 훅이 안내하는 링크). build가 CLI 번들을 `bin/vulnwatch.js`로 복사한다. 마켓플레이스가 git을 그대로 설치하므로 번들도 커밋한다(CLI를 바꾸면 `pnpm build` 후 같은 커밋에 넣는다. CI가 소스와 다르면 실패시킨다).
-- `.claude-plugin/marketplace.json`: 레포 루트를 플러그인 마켓플레이스로 쓴다(`./apps/plugin`).
+- 배포: 이 레포는 마켓플레이스가 아니다. `gong-yeongbin-skills` 마켓플레이스가 `git-subdir` 형식으로 `apps/plugin`을 가리킨다(`vulnwatch@gong-yeongbin-skills`). 로컬 검증은 `claude --plugin-dir apps/plugin`으로 한다.
 - `packages/{eslint-config,typescript-config}`: 공유 설정.
 - `.github/workflows/ci.yml`: PR마다 아래 완료 기준 + 서버 e2e.
 - `.github/workflows/release.yml`: release-please(`release-please-config.json`). main 커밋으로 릴리스 PR을 열고, 병합하면 태그 `v<버전>`과 GitHub 릴리스를 만든 뒤 `deploy.yml`을 불러 서버를 배포한다(main push만으로는 배포하지 않는다).

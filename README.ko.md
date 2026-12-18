@@ -15,8 +15,8 @@ Claude Code에서 JS 프로젝트의 악성·취약 패키지를 경고해 주�
 Claude Code 안에서 입력한다.
 
 ```
-/plugin marketplace add gong-yeongbin/vulnwatch
-/plugin install vulnwatch@vulnwatch
+/plugin marketplace add gong-yeongbin/gong-yeongbin-skills
+/plugin install vulnwatch@gong-yeongbin-skills
 ```
 
 설치가 끝나면 새 세션을 연다. 따로 설치할 CLI는 없다(플러그인에 들어 있다).

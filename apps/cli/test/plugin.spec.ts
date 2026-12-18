@@ -32,15 +32,6 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		expect(matcher('FileChanged').split('|')).toEqual(['package.json', 'package-lock.json', 'pnpm-lock.yaml']);
 	});
 
-	it('marketplace는 ./apps/plugin을 가리키고 entry 이름이 plugin.json name과 같다', () => {
-		const plugin = readJson<{ name: string }>('apps', 'plugin', '.claude-plugin', 'plugin.json');
-		const market = readJson<{ plugins: { name: string; source: string }[] }>('.claude-plugin', 'marketplace.json');
-		expect(market.plugins).toHaveLength(1);
-		expect(market.plugins[0]!.source).toBe('./apps/plugin');
-		expect(market.plugins[0]!.source).not.toContain('..');
-		expect(market.plugins[0]!.name).toBe(plugin.name);
-	});
-
 	it('apps/plugin/package.json은 build만 하는 private 워크스페이스다', () => {
 		const pkg = readJson<{ name: string; private: boolean; scripts: Record<string, string>; devDependencies: Record<string, string> }>('apps', 'plugin', 'package.json');
 		expect(pkg.name).toBe('vulnwatch-plugin');

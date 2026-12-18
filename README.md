@@ -15,8 +15,8 @@ A Claude Code plugin that warns you about malicious and vulnerable packages in y
 Run these inside Claude Code:
 
 ```
-/plugin marketplace add gong-yeongbin/vulnwatch
-/plugin install vulnwatch@vulnwatch
+/plugin marketplace add gong-yeongbin/gong-yeongbin-skills
+/plugin install vulnwatch@gong-yeongbin-skills
 ```
 
 Once installed, open a new session. There is no separate CLI to install (it ships with the plugin).
