@@ -40,6 +40,13 @@ describe('vulnwatch 앱', () => {
 		expect(response.body).toEqual({ status: 'ok' });
 	});
 
+	it('GET /는 레포로 302 리디렉션', async () => {
+		const response = await request(app.getHttpServer()).get('/');
+
+		expect(response.status).toBe(302);
+		expect(response.headers.location).toBe('https://github.com/gong-yeongbin/vulnwatch');
+	});
+
 	it('접근 규칙 데코레이터가 없는 라우트는 403 forbidden', async () => {
 		const response = await request(app.getHttpServer()).get('/bare');
 

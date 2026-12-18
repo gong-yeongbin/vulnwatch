@@ -12,6 +12,7 @@ import { CheckModule } from './modules/check/check.module';
 import { CollectModule } from './modules/collect/collect.module';
 import { GoogleModule } from './modules/google/google.module';
 import { HealthModule } from './modules/health/health.module';
+import { HomeModule } from './modules/home/home.module';
 
 @Module({
 	imports: [
@@ -24,6 +25,7 @@ import { HealthModule } from './modules/health/health.module';
 		CipherModule,
 		AuthModule,
 		HealthModule,
+		HomeModule,
 		CollectModule,
 		CheckModule,
 		GoogleModule,
