@@ -37,3 +37,5 @@ jobs:
       contents: read
       checks: read
     uses: ./.github/workflows/deploy.yml
+    # 배포 알림용 WEBHOOK_URL·WEBHOOK_SECRET. 재사용 워크플로는 시크릿을 자동으로 받지 않는다
+    secrets: inherit
