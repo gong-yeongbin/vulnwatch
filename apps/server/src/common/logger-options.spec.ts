@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import pino from 'pino';
 import { pinoHttp, type Options } from 'pino-http';
-import { loggerOptions, serializeRequest } from './logger-options';
+import { keepLog, loggerOptions, requestLogLevel, serializeRequest } from './logger-options';
 
 describe('loggerOptions', () => {
 	afterEach(() => vi.unstubAllEnvs());
@@ -35,6 +35,46 @@ describe('loggerOptions', () => {
 		expect(serializeRequest({ method: 'GET' })).toEqual({ method: 'GET', url: undefined });
 	});
 
+	it('요청 로그는 5xx·예외일 때만 error로 남기고 나머지는 끈다', () => {
+		expect(requestLogLevel({}, { statusCode: 200 })).toBe('silent');
+		expect(requestLogLevel({}, { statusCode: 302 })).toBe('silent');
+		expect(requestLogLevel({}, { statusCode: 429 })).toBe('silent');
+		expect(requestLogLevel({}, { statusCode: 500 })).toBe('error');
+		expect(requestLogLevel({}, { statusCode: 200 }, new Error('boom'))).toBe('error');
+	});
+
+	it('info는 수집 서비스 것만 남기고 warn·error는 모두 남긴다', () => {
+		expect(keepLog([{ context: 'OsvUpdateService' }, 'OSV 변경분'], 30)).toBe(true);
+		expect(keepLog([{ context: 'KevUpdateService' }, 'KEV'], 30)).toBe(true);
+		expect(keepLog([{ context: 'OsvImportService' }, 'OSV 전체 적재'], 30)).toBe(true);
+		expect(keepLog([{ context: 'RoutesResolver' }, 'Mapped'], 30)).toBe(false);
+		expect(keepLog([{ context: 'SigningKeyService' }, '서명 키'], 30)).toBe(false);
+		expect(keepLog(['context 없는 info'], 30)).toBe(false);
+		expect(keepLog([null], 30)).toBe(false);
+		expect(keepLog([{ context: 'SigningKeyService' }, '교체 실패'], 40)).toBe(true);
+		expect(keepLog(['context 없는 error'], 50)).toBe(true);
+	});
+
+	it('pino에 걸면 수집 info와 warn만 나오고 나머지 info는 빠진다', () => {
+		const lines: string[] = [];
+		const sink = new Writable({
+			write(chunk: Buffer, _encoding, done) {
+				lines.push(chunk.toString());
+				done();
+			},
+		});
+		const logger = pino({ level: 'info', hooks: options().hooks }, sink);
+		logger.info({ context: 'NestFactory' }, 'Starting Nest application...');
+		logger.info({ context: 'KevUpdateService' }, 'KEV: 1건 추가');
+		logger.warn({ context: 'SigningKeyService' }, '교체 실패');
+
+		const log = lines.join('');
+		expect(lines).toHaveLength(2);
+		expect(log).toContain('KEV: 1건 추가');
+		expect(log).toContain('교체 실패');
+		expect(log).not.toContain('Starting Nest');
+	});
+
 	// 실제 pino-http에 같은 설정을 걸고 요청을 보내, 남은 로그 줄에 비밀 값이 없는지 본다
 	it('로그에 액세스·리프레시 토큰, 인가 코드, code_verifier, 쿠키가 남지 않는다 (T88)', async () => {
 		vi.stubEnv('LOG_LEVEL', 'debug');
@@ -50,6 +90,8 @@ describe('loggerOptions', () => {
 		const middleware = pinoHttp({ ...rest, logger: pino({ level: 'debug', redact: rest.redact, serializers: rest.serializers }, sink) });
 		const server = createServer((req, res) => {
 			middleware(req, res);
+			// 요청 로그는 5xx만 남으므로 /ok만 200, 나머지는 500으로 답해 로그 줄을 만든다
+			res.statusCode = req.url === '/ok' ? 200 : 500;
 			res.setHeader('set-cookie', 'vulnwatch_session=SESSION-SECRET; HttpOnly');
 			res.setHeader('location', 'http://localhost:9/cb?code=REDIRECT-CODE-SECRET');
 			req.resume();
@@ -70,12 +112,14 @@ describe('loggerOptions', () => {
 			{ 'content-type': 'application/x-www-form-urlencoded' },
 			'grant_type=refresh_token&refresh_token=REFRESH-SECRET&code=AUTH-CODE-SECRET&code_verifier=VERIFIER-SECRET',
 		);
+		await send('/ok', {}, '');
 		server.close();
 		await once(server, 'close');
 
 		const log = lines.join('');
-		expect(lines.length).toBeGreaterThanOrEqual(2);
+		expect(lines.length).toBe(2);
 		expect(log).toContain('/oauth/token');
+		expect(log).not.toContain('/ok');
 		for (const secret of ['ACCESS-TOKEN-SECRET', 'COOKIE-SECRET', 'SESSION-SECRET', 'REDIRECT-CODE-SECRET', 'QUERY-CODE-SECRET', 'REFRESH-SECRET', 'AUTH-CODE-SECRET', 'VERIFIER-SECRET']) {
 			expect(log).not.toContain(secret);
 		}

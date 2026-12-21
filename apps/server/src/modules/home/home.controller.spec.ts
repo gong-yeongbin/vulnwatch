@@ -7,6 +7,7 @@ describe('HomeController', () => {
 		const controller = new HomeController();
 
 		expect(controller.home()).toBeUndefined();
-		expect(Reflect.getMetadata(REDIRECT_METADATA, HomeController.prototype.home)).toEqual({ url: REPO_URL, statusCode: 302 });
+		const handler: unknown = Object.getOwnPropertyDescriptor(HomeController.prototype, 'home')?.value;
+		expect(Reflect.getMetadata(REDIRECT_METADATA, handler as object)).toEqual({ url: REPO_URL, statusCode: 302 });
 	});
 });
