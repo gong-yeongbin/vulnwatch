@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/gong-yeongbin/vulnwatch/compare/v0.3.0...v0.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* 운영 로그를 장애·수집 결과·warn/error만 남기도록 축소 ([e8a4a82](https://github.com/gong-yeongbin/vulnwatch/commit/e8a4a8268fa61ccfbe16d57e97537d7fbc01acfb))
+
 ## [0.3.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.2.2...v0.3.0) (2026-12-18)
 
 
