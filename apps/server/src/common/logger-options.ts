@@ -17,7 +17,7 @@ export function requestLogLevel(_req: unknown, res: { statusCode: number }, erro
 
 // info 로그는 수집 결과만 남긴다(04:00 수집이 돌았는지는 로그로만 본다). Nest 부팅·라우트 등록 같은 나머지 info는 버린다.
 // warn·error는 모두 남긴다. nestjs-pino는 Logger의 이름을 첫 인자 객체의 context로 넘긴다
-const INFO_CONTEXTS = new Set(['OsvUpdateService', 'KevUpdateService', 'OsvImportService']);
+const INFO_CONTEXTS = new Set(['OsvUpdateService', 'KevUpdateService', 'NodeRuntimeUpdateService', 'OsvImportService']);
 const INFO_LEVEL = 30;
 
 export function keepLog(args: unknown[], level: number): boolean {

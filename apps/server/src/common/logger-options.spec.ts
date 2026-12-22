@@ -46,6 +46,7 @@ describe('loggerOptions', () => {
 	it('info는 수집 서비스 것만 남기고 warn·error는 모두 남긴다', () => {
 		expect(keepLog([{ context: 'OsvUpdateService' }, 'OSV 변경분'], 30)).toBe(true);
 		expect(keepLog([{ context: 'KevUpdateService' }, 'KEV'], 30)).toBe(true);
+		expect(keepLog([{ context: 'NodeRuntimeUpdateService' }, 'Node.js'], 30)).toBe(true);
 		expect(keepLog([{ context: 'OsvImportService' }, 'OSV 전체 적재'], 30)).toBe(true);
 		expect(keepLog([{ context: 'RoutesResolver' }, 'Mapped'], 30)).toBe(false);
 		expect(keepLog([{ context: 'SigningKeyService' }, '서명 키'], 30)).toBe(false);
