@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.3.1...v0.4.0) (2026-12-22)
+
+
+### Features
+
+* Node.js 런타임 취약점·EOL 검사 추가 ([fff2028](https://github.com/gong-yeongbin/vulnwatch/commit/fff2028a9148c9ce2460cdab5e71857d59916573))
+
 ## [0.3.1](https://github.com/gong-yeongbin/vulnwatch/compare/v0.3.0...v0.3.1) (2026-12-21)
 
 
