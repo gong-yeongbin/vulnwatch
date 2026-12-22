@@ -22,16 +22,19 @@ describe('scan', () => {
 		});
 	let respond = vulnerableLodash;
 	const sent: { name: string; version: string }[][] = [];
+	const bodies: Record<string, unknown>[] = [];
 	const server = setupServer(
 		http.post(`${SERVER}/api/check`, async ({ request }) => {
-			const { packages } = (await request.json()) as { packages: { name: string; version: string }[] };
+			const body = (await request.json()) as { packages: { name: string; version: string }[] };
+			bodies.push(body);
+			const { packages } = body;
 			sent.push(packages);
 			return respond(packages);
 		}),
 	);
-	const run = async (dir: string) => {
+	const run = async (dir: string, nodeVersion?: string) => {
 		const lines: string[] = [];
-		const code = await scan(dir, SERVER, { out: (line) => lines.push(line) }, auth);
+		const code = await scan(dir, SERVER, { out: (line) => lines.push(line), nodeVersion }, auth);
 		return { code, lines };
 	};
 
@@ -40,7 +43,10 @@ describe('scan', () => {
 		project = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-scan-'));
 		await cp(fixturePath('lock', 'v3.json'), join(project, 'package-lock.json'));
 	});
-	afterEach(() => (sent.length = 0));
+	afterEach(() => {
+		sent.length = 0;
+		bodies.length = 0;
+	});
 	afterAll(async () => {
 		server.close();
 		await rm(project, { recursive: true, force: true });
@@ -112,6 +118,51 @@ describe('scan', () => {
 		}
 		expect(results[0]!.lines).toEqual(['vulnerable lodash@4.17.20 GHSA-35jh-r3h4-6jhm HIGH fixed=4.17.21']);
 		for (const result of results) expect(result).toEqual(results[0]);
+	});
+
+	it('Node 버전을 받으면 runtime(node·폴더의 .nvmrc)은 첫 요청에만, 출력은 그대로 (T37)', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-runtime-'));
+		const packages = Object.fromEntries([['x', '1.0.0'], ...Array.from({ length: 200 }, (_, i) => [`p${i}`, '1.0.0'])]);
+		await writeFile(join(dir, 'package-lock.json'), lockText(packages));
+		await writeFile(join(dir, '.nvmrc'), '22.11.0');
+		respond = (sentPackages) =>
+			HttpResponse.json({ results: sentPackages.some((p) => p.name === 'x') ? [{ verdict: 'vulnerable', package: 'x', version: '1.0.0', id: 'ID-x', severity: 'CRITICAL', fixed: null, known_exploited: false }] : [] });
+
+		expect(await run(dir, '24.1.0')).toEqual({ code: 0, lines: ['vulnerable x@1.0.0 ID-x CRITICAL'] });
+		expect(bodies).toHaveLength(2);
+		expect(bodies[0]!.runtime).toEqual({ node: '24.1.0', project: { version: '22.11.0', source: '.nvmrc' } });
+		expect(Object.keys(bodies[1]!)).toEqual(['packages']);
+		respond = vulnerableLodash;
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	it('나눠 받은 런타임 결과도 합쳐 다시 정렬한다: 악성 → KEV(런타임 포함) → 취약 → 지원 종료 (T62)', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-runtime-sort-'));
+		const packages = Object.fromEntries([['x', '1.0.0'], ...Array.from({ length: 198 }, (_, i) => [`p${i}`, '1.0.0']), ['y', '1.0.0'], ['z', '1.0.0']]);
+		await writeFile(join(dir, 'package-lock.json'), lockText(packages));
+		const npm = (name: string, verdict: string, severity: string | null) => ({ verdict, package: name, version: '1.0.0', id: `ID-${name}`, severity, fixed: null, known_exploited: false });
+		const node = { package: 'node', version: '24.1.0', fixed: null, source: 'runtime' };
+		respond = (sentPackages) =>
+			HttpResponse.json({
+				results: sentPackages.some((p) => p.name === 'x')
+					? [{ ...node, verdict: 'runtime-eol', id: null, severity: null, known_exploited: false }, npm('x', 'vulnerable', 'CRITICAL')]
+					: [npm('y', 'malicious', null), { ...node, verdict: 'runtime-vulnerable', id: 'CVE-1', severity: 'LOW', known_exploited: true }, npm('z', 'vulnerable', 'HIGH')],
+			});
+
+		expect(await run(dir, '24.1.0')).toEqual({
+			code: 0,
+			lines: ['malicious y@1.0.0 ID-y', 'runtime-vulnerable node@24.1.0 CVE-1 LOW known_exploited source=runtime', 'vulnerable x@1.0.0 ID-x CRITICAL', 'vulnerable z@1.0.0 ID-z HIGH', 'runtime-eol node@24.1.0 source=runtime'],
+		});
+		respond = vulnerableLodash;
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	it('lock이 없으면 Node 버전이 있어도 묻지 않는다 (T35)', async () => {
+		const dir = await mkdtemp(join(tmpdir(), 'vulnwatch-cli-nolock-'));
+		await writeFile(join(dir, '.nvmrc'), '18');
+		expect((await run(dir, '24.1.0')).lines).toEqual([`No lock file found. ${SKIPPED_MESSAGE}`]);
+		expect(bodies).toEqual([]);
+		await rm(dir, { recursive: true, force: true });
 	});
 
 	it('lock이 없거나 깨졌으면 건너뛴다는 한 줄', async () => {

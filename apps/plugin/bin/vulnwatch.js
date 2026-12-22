@@ -7484,6 +7484,7 @@ function isValidNpmName(name) {
 var DEFAULT_SERVER_URL = "https://vulnwatch.gong-yeongbin.com";
 var REQUEST_TIMEOUT_MS = 5e3;
 var CHUNK_SIZE = 200;
+var RUNTIME_SOURCES = ["runtime", ".nvmrc", ".node-version", "volta", "engines"];
 function resolveServerUrl(env) {
   const raw = env.VULNWATCH_URL || DEFAULT_SERVER_URL;
   const url = new URL(raw);
@@ -7491,15 +7492,17 @@ function resolveServerUrl(env) {
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("VULNWATCH_URL must be an https URL (http is allowed only for localhost)");
   return url.origin;
 }
-async function checkPackages(packages, serverUrl, accessToken, timeoutMs = REQUEST_TIMEOUT_MS) {
+async function checkPackages(packages, serverUrl, accessToken, timeoutMs = REQUEST_TIMEOUT_MS, runtime) {
   const findings = [];
-  for (let i = 0; i < packages.length; i += CHUNK_SIZE) {
-    const chunk = packages.slice(i, i + CHUNK_SIZE).map(({ name, version }) => version === void 0 ? { name } : { name, version });
+  const requests = packages.length === 0 && runtime ? 1 : Math.ceil(packages.length / CHUNK_SIZE);
+  for (let n = 0; n < requests; n++) {
+    const chunk = packages.slice(n * CHUNK_SIZE, (n + 1) * CHUNK_SIZE).map(({ name, version }) => version === void 0 ? { name } : { name, version });
+    const body = n === 0 && runtime ? { packages: chunk, runtime: toRuntimeBody(runtime) } : { packages: chunk };
     try {
       const response = await fetch(`${serverUrl}/api/check`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ packages: chunk }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (response.status === 401) return { status: "unauthorized" };
@@ -7513,7 +7516,11 @@ async function checkPackages(packages, serverUrl, accessToken, timeoutMs = REQUE
   }
   return { status: "ok", findings };
 }
-var VERDICTS = /* @__PURE__ */ new Set(["malicious", "vulnerable"]);
+var toRuntimeBody = ({ node, project }) => project ? { node, project: { version: project.version, source: project.source } } : { node };
+var VERDICTS = /* @__PURE__ */ new Set(["malicious", "vulnerable", "runtime-vulnerable", "runtime-eol"]);
+var RUNTIME_VERDICTS = /* @__PURE__ */ new Set(["runtime-vulnerable", "runtime-eol"]);
+var SOURCES = new Set(RUNTIME_SOURCES);
+var isRuntimeFinding = (finding) => RUNTIME_VERDICTS.has(finding.verdict);
 var stringOrNull = (value) => typeof value === "string" ? value : null;
 function toFindings(body) {
   const results = body?.results;
@@ -7521,6 +7528,8 @@ function toFindings(body) {
   const findings = [];
   for (const item of results) {
     if (typeof item !== "object" || item === null || !VERDICTS.has(item.verdict) || typeof item.package !== "string") return null;
+    const runtime = RUNTIME_VERDICTS.has(item.verdict);
+    if (runtime && !SOURCES.has(item.source)) return null;
     const via = Array.isArray(item.via) ? item.via.filter((name) => typeof name === "string" && isValidNpmName(name)) : [];
     findings.push({
       verdict: item.verdict,
@@ -7530,6 +7539,7 @@ function toFindings(body) {
       severity: stringOrNull(item.severity),
       fixed: stringOrNull(item.fixed),
       known_exploited: item.known_exploited === true,
+      ...runtime && { source: item.source },
       ...via.length > 0 && { via }
     });
   }
@@ -7761,7 +7771,7 @@ var isControl = (char) => {
 };
 var clean = (value) => [...value].filter((char) => !isControl(char)).join("");
 var viaText = (via) => `${via.slice(0, 2).join(", ")}${via.length > 2 ? ` +${via.length - 2}` : ""}`;
-var isKnownExploited = (finding) => finding.verdict === "vulnerable" && finding.known_exploited;
+var isKnownExploited = (finding) => (finding.verdict === "vulnerable" || finding.verdict === "runtime-vulnerable") && finding.known_exploited;
 var SEVERITY_RANK = /* @__PURE__ */ new Map([
   ["CRITICAL", 0],
   ["HIGH", 1],
@@ -7769,7 +7779,7 @@ var SEVERITY_RANK = /* @__PURE__ */ new Map([
   ["LOW", 3]
 ]);
 var severityRank = (severity) => SEVERITY_RANK.get(severity?.toUpperCase() ?? "") ?? SEVERITY_RANK.size;
-var groupRank = (finding) => finding.verdict === "malicious" ? 0 : isKnownExploited(finding) ? 1 : 2;
+var groupRank = (finding) => finding.verdict === "malicious" ? 0 : finding.verdict === "runtime-eol" ? 3 : isKnownExploited(finding) ? 1 : 2;
 function sortFindings(findings) {
   return [...findings].sort(
     (a, b) => groupRank(a) - groupRank(b) || severityRank(a.severity) - severityRank(b.severity) || `${a.package}\0${a.id ?? ""}`.localeCompare(`${b.package}\0${b.id ?? ""}`)
@@ -7782,6 +7792,7 @@ function formatFinding(finding) {
   if (isKnownExploited(finding)) parts.push("known_exploited");
   if (finding.fixed) parts.push(`fixed=${finding.fixed}`);
   if (finding.via?.length) parts.push(`via=${viaText(finding.via)}`);
+  if (finding.source) parts.push(`source=${finding.source}`);
   return clean(parts.join(" "));
 }
 
@@ -7864,7 +7875,7 @@ function viaOf(graph) {
 }
 function withVia(findings, via) {
   return findings.map((finding) => {
-    const names = via.get(`${finding.package}@${finding.version ?? ""}`);
+    const names = isRuntimeFinding(finding) ? void 0 : via.get(`${finding.package}@${finding.version ?? ""}`);
     const copy = { ...finding };
     delete copy.via;
     if (names) copy.via = names;
@@ -8049,6 +8060,39 @@ async function readLockFile(dir) {
   return { status: "ok", file: lock.file, packages: [...new Map(parsed.packages.map((p) => [refKey(p), p])).values()], via: parsed.graph ? viaOf(parsed.graph) : /* @__PURE__ */ new Map() };
 }
 
+// src/project-node.ts
+import { join as join5 } from "node:path";
+var PROJECT_SOURCES = [".nvmrc", ".node-version", "volta", "engines"];
+var EXACT = /^v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
+var MAJOR = /^v?(0|[1-9]\d*)(?:\.x)?$/;
+var ENGINES_MAJOR = /^(?:>=|\^)?(0|[1-9]\d*)(?:\.x)?$/;
+function versionOf(value) {
+  const text = value.trim();
+  return EXACT.exec(text)?.[1] ?? MAJOR.exec(text)?.[1] ?? null;
+}
+function enginesMajor(value) {
+  const text = value.trim();
+  return /^\d+$/.test(text) ? null : ENGINES_MAJOR.exec(text)?.[1] ?? null;
+}
+var fromValue = (value, source, parse2) => {
+  if (value === void 0) return void 0;
+  const version = typeof value === "string" ? parse2(value) : null;
+  return version === null ? null : { version, source };
+};
+async function readProjectNode(dir) {
+  for (const file of [".nvmrc", ".node-version"]) {
+    const text2 = await readLimited(join5(dir, file), MAX_VERSION_FILE_BYTES);
+    if (text2 !== null) return fromValue(text2, file, versionOf) ?? null;
+  }
+  const text = await readLimited(join5(dir, "package.json"));
+  const json = text === null ? void 0 : safeJsonParse(text);
+  const record = (value) => typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+  const pkg = record(json);
+  const volta = fromValue(record(pkg.volta).node, "volta", versionOf);
+  return volta !== void 0 ? volta : fromValue(record(pkg.engines).node, "engines", enginesMajor) ?? null;
+}
+var MAX_VERSION_FILE_BYTES = 1024;
+
 // src/cli/scan.ts
 var SKIPPED_MESSAGE = "Scan skipped";
 var LOGIN_REQUIRED_MESSAGE = "Login required; scan skipped. Run vulnwatch login to log in";
@@ -8056,19 +8100,21 @@ var skip = (out, result) => {
   out(result.kind === "login" ? LOGIN_REQUIRED_MESSAGE : SKIPPED_MESSAGE);
   return 0;
 };
-async function scan(dir, serverUrl, { out }, auth, timeoutMs) {
+async function scan(dir, serverUrl, { out, nodeVersion }, auth, timeoutMs) {
   const lock = await readLockFile(dir);
   if (lock.status !== "ok") {
     out(lock.status === "missing" ? `No lock file found. ${SKIPPED_MESSAGE}` : `Could not read ${lock.file}. ${SKIPPED_MESSAGE}`);
     return 0;
   }
+  const project = nodeVersion === void 0 ? null : await readProjectNode(dir);
+  const runtime = nodeVersion === void 0 ? void 0 : project ? { node: nodeVersion, project } : { node: nodeVersion };
   const token = await auth.accessToken();
   if (token.kind !== "ok") return skip(out, token);
-  let result = await checkPackages(lock.packages, serverUrl, token.token, timeoutMs);
+  let result = await checkPackages(lock.packages, serverUrl, token.token, timeoutMs, runtime);
   if (result.status === "unauthorized") {
     const renewed = await auth.refresh();
     if (renewed.kind !== "ok") return skip(out, renewed);
-    result = await checkPackages(lock.packages, serverUrl, renewed.token, timeoutMs);
+    result = await checkPackages(lock.packages, serverUrl, renewed.token, timeoutMs, runtime);
   }
   if (result.status === "unauthorized") return skip(out, { kind: "login" });
   if (result.status === "skipped") {
@@ -8085,7 +8131,7 @@ var EVENT_NAMES = {
   "user-prompt-submit": "UserPromptSubmit",
   "file-changed": "FileChanged"
 };
-var findingKey = (finding) => JSON.stringify([finding.verdict, finding.package, finding.version ?? "", finding.id ?? ""]);
+var findingKey = (finding) => JSON.stringify([finding.verdict, finding.package, finding.version ?? "", finding.id ?? "", ...finding.source ? [finding.source] : []]);
 function validFindings(findings) {
   const seen = /* @__PURE__ */ new Set();
   return findings.filter((finding) => {
@@ -8104,32 +8150,37 @@ var YELLOW = "\x1B[1;33m";
 var RESET = "\x1B[0m";
 var nameOf = (f) => `${clean(f.package)}@${f.version === null ? "all versions" : clean(f.version)}`;
 var viaOfFinding = (f) => f.via?.length ? ` \xB7 via ${clean(viaText(f.via))}` : "";
-var lineOrder = (a, b) => Number(isKnownExploited(b)) - Number(isKnownExploited(a)) || severityRank(a.severity) - severityRank(b.severity);
-var groupOrder = (a, b) => Number(b.some(isKnownExploited)) - Number(a.some(isKnownExploited)) || Math.min(...a.map((f) => severityRank(f.severity))) - Math.min(...b.map((f) => severityRank(f.severity)));
+var isEol = (f) => f.verdict === "runtime-eol";
+var lineOrder = (a, b) => Number(isKnownExploited(b)) - Number(isKnownExploited(a)) || Number(isEol(a)) - Number(isEol(b)) || severityRank(a.severity) - severityRank(b.severity);
+var groupOrder = (a, b) => Number(b.some(isKnownExploited)) - Number(a.some(isKnownExploited)) || Number(a.every(isEol)) - Number(b.every(isEol)) || Math.min(...a.map((f) => severityRank(f.severity))) - Math.min(...b.map((f) => severityRank(f.severity)));
 function groupedLines(findings, color, emoji, label, detail) {
   const groups = /* @__PURE__ */ new Map();
   for (const f of findings) {
-    const key = `${f.package}@${f.version ?? ""}`;
+    const key = `${f.package}@${f.version ?? ""}\0${f.source ?? ""}`;
     const group = groups.get(key);
     if (group) group.push(f);
     else groups.set(key, [f]);
   }
   const sorted = [...groups.values()].map((group) => group.sort(lineOrder)).sort(groupOrder);
   return sorted.flatMap((group) => [
-    `  ${color}${group.some(isKnownExploited) ? "\u2757" : emoji} ${label} ${nameOf(group[0])}${viaOfFinding(group[0])}${RESET}`,
+    `  ${color}${group.some(isKnownExploited) ? "\u2757" : emoji} ${label} ${nameOf(group[0])}${viaOfFinding(group[0])}${group[0].source ? ` (${group[0].source})` : ""}${RESET}`,
     ...group.map((f) => `      ${isKnownExploited(f) ? RED : color}${detail(f)}${RESET}`)
   ]);
 }
 var vulnerableDetail = (f) => `${[f.id ?? "unknown id", f.severity].filter(Boolean).map((v) => clean(v)).join(", ")} \u2014 ${f.fixed ? `fixed in ${clean(f.fixed)}` : "no fix available"}`;
 var maliciousDetail = (f) => `${clean(f.id ?? "unknown id")} \u2014 remove this package`;
+var runtimeDetail = (f) => isEol(f) ? `${nameOf(f)} \u2014 end-of-life, upgrade to a supported major` : vulnerableDetail(f);
 function findingsMessage(findings) {
+  const runtime = (f) => f.verdict === "runtime-vulnerable" || isEol(f);
   const lines = [
     ...groupedLines(findings.filter((f) => f.verdict === "malicious"), RED, "\u{1F6A8}", "[Malicious]", maliciousDetail),
-    ...groupedLines(findings.filter((f) => f.verdict !== "malicious"), YELLOW, "\u{1F538}", "[Vulnerable]", vulnerableDetail)
+    ...groupedLines(findings.filter((f) => f.verdict === "vulnerable"), YELLOW, "\u{1F538}", "[Vulnerable]", vulnerableDetail),
+    ...groupedLines(findings.filter(runtime), YELLOW, "\u{1F538}", "[Node.js]", runtimeDetail)
   ];
   const malicious = findings.filter((f) => f.verdict === "malicious").length;
+  const vulnerable = findings.filter((f) => f.verdict === "vulnerable" || f.verdict === "runtime-vulnerable").length;
   const exploited = findings.filter(isKnownExploited).length;
-  const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(", ") + (exploited ? ` (\u2757 ${exploited} known exploited)` : "");
+  const counts = [malicious && `${malicious} malicious`, vulnerable && `${vulnerable} vulnerable`].filter(Boolean).join(", ") + (exploited ? ` (\u2757 ${exploited} known exploited)` : "");
   return ["", `${RED}\u26A0\uFE0F  vulnwatch: ${counts}${RESET}`, ...lines].join("\n");
 }
 var messageOutput = (message) => JSON.stringify({ systemMessage: `
@@ -8153,18 +8204,18 @@ ${lines.join("\n")}` });
 // src/hook/check.ts
 var HOOK_BUDGET_MS = 8e3;
 var SKIPPED = { status: "skipped" };
-async function checkWithin(packages, serverUrl, auth, budgetMs = HOOK_BUDGET_MS) {
-  if (packages.length === 0) return { status: "ok", findings: [] };
+async function checkWithin(packages, serverUrl, auth, budgetMs = HOOK_BUDGET_MS, runtime) {
+  if (packages.length === 0 && !runtime) return { status: "ok", findings: [] };
   const deadline = Date.now() + budgetMs;
   const remaining = () => Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
   const work = async () => {
     const token = await auth.accessToken();
     if (token.kind !== "ok") return token.kind === "login" ? { status: "login" } : SKIPPED;
-    let result = await checkPackages(packages, serverUrl, token.token, remaining());
+    let result = await checkPackages(packages, serverUrl, token.token, remaining(), runtime);
     if (result.status === "unauthorized") {
       const renewed = await auth.refresh();
       if (renewed.kind !== "ok") return renewed.kind === "login" ? { status: "login" } : SKIPPED;
-      result = await checkPackages(packages, serverUrl, renewed.token, remaining());
+      result = await checkPackages(packages, serverUrl, renewed.token, remaining(), runtime);
     }
     if (result.status === "unauthorized") return { status: "login" };
     return result.status === "ok" ? { status: "ok", findings: result.findings } : SKIPPED;
@@ -8179,13 +8230,13 @@ async function checkWithin(packages, serverUrl, auth, budgetMs = HOOK_BUDGET_MS)
     clearTimeout(timer);
   }
 }
-async function checkOrNotify(packages, ctx) {
-  if (packages.length === 0) return [];
+async function checkOrNotify(packages, ctx, runtime) {
+  if (packages.length === 0 && !runtime) return [];
   if (ctx.server === null) {
     ctx.out(skippedOutput());
     return null;
   }
-  const result = await checkWithin(packages, ctx.server.url, ctx.server.auth, Math.max(0, ctx.deadline - Date.now()));
+  const result = await checkWithin(packages, ctx.server.url, ctx.server.auth, Math.max(0, ctx.deadline - Date.now()), runtime);
   if (result.status === "ok") return result.findings;
   if (result.status === "login") ctx.out(loginOutput(await ctx.server.link.start().catch(() => null)));
   else ctx.out(skippedOutput());
@@ -8197,12 +8248,12 @@ import { basename, dirname as dirname2, isAbsolute } from "node:path";
 
 // src/cache.ts
 import { chmod as chmod3, mkdir as mkdir4, rename as rename3, writeFile as writeFile3 } from "node:fs/promises";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 
 // src/project-id.ts
 import { createHash } from "node:crypto";
 import { readFile as readFile4, stat as stat4 } from "node:fs/promises";
-import { dirname, join as join5, relative, resolve, sep } from "node:path";
+import { dirname, join as join6, relative, resolve, sep } from "node:path";
 async function projectId(projectDir) {
   const dir = resolve(projectDir);
   const git = await findGit(dir);
@@ -8219,21 +8270,21 @@ function normalizeRemote(url) {
 }
 async function findGit(start) {
   for (let dir = start; ; dir = dirname(dir)) {
-    const dotGit = join5(dir, ".git");
+    const dotGit = join6(dir, ".git");
     const info = await stat4(dotGit).catch(() => null);
     if (info?.isDirectory()) return { root: dir, gitDir: dotGit };
     if (info?.isFile()) {
       const pointer = /^gitdir:\s*(.+)$/m.exec(await readFile4(dotGit, "utf8"))?.[1]?.trim();
       if (!pointer) return null;
       const gitDir = resolve(dir, pointer);
-      const common = (await readFile4(join5(gitDir, "commondir"), "utf8").catch(() => null))?.trim();
+      const common = (await readFile4(join6(gitDir, "commondir"), "utf8").catch(() => null))?.trim();
       return { root: dir, gitDir: common ? resolve(gitDir, common) : gitDir };
     }
     if (dirname(dir) === dir) return null;
   }
 }
 async function originUrl(gitDir) {
-  const config = await readFile4(join5(gitDir, "config"), "utf8").catch(() => null);
+  const config = await readFile4(join6(gitDir, "config"), "utf8").catch(() => null);
   if (!config) return null;
   const section = /\[remote "origin"\]([^[]*)/.exec(config)?.[1];
   return section ? /^\s*url\s*=\s*(.+)$/m.exec(section)?.[1]?.trim() ?? null : null;
@@ -8243,24 +8294,28 @@ async function originUrl(gitDir) {
 var MAX_CACHE_BYTES = 10 * 1024 * 1024;
 var emptyCache = () => ({ checked: /* @__PURE__ */ new Set(), findings: [], shown: /* @__PURE__ */ new Set(), scannedAt: 0 });
 async function cachePath(projectDir, env, home) {
-  const base = env.XDG_CACHE_HOME || join6(home, ".cache");
-  return join6(base, "vulnwatch", `${await projectId(projectDir)}.json`);
+  const base = env.XDG_CACHE_HOME || join7(home, ".cache");
+  return join7(base, "vulnwatch", `${await projectId(projectDir)}.json`);
 }
 async function loadCache(path) {
   const text = await readLimited(path, MAX_CACHE_BYTES);
   const parsed = text === null ? void 0 : safeJsonParse(text);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-  const { checked, findings = [], shown = [], scannedAt = 0 } = parsed;
+  const { checked, findings = [], shown = [], scannedAt = 0, runtime } = parsed;
   const parsedFindings = toFindings({ results: findings });
   if (!isStringArray(checked) || !isStringArray(shown) || parsedFindings === null || typeof scannedAt !== "number") return null;
-  return { checked: new Set(checked), findings: parsedFindings, shown: new Set(shown), scannedAt };
+  const cache = { checked: new Set(checked), findings: parsedFindings, shown: new Set(shown), scannedAt };
+  if (runtime === void 0) return cache;
+  if (!isRuntimeRecord(runtime)) return null;
+  return { ...cache, runtime: { node: runtime.node, project: runtime.project && { version: runtime.project.version, source: runtime.project.source } } };
 }
 async function saveCache(path, cache) {
-  const dir = join6(path, "..");
+  const dir = join7(path, "..");
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     await mkdir4(dir, { recursive: true, mode: 448 });
-    await writeFile3(tmp, `${JSON.stringify({ checked: [...cache.checked], findings: cache.findings, shown: [...cache.shown], scannedAt: cache.scannedAt })}
+    const body = { checked: [...cache.checked], findings: cache.findings, shown: [...cache.shown], scannedAt: cache.scannedAt, runtime: cache.runtime };
+    await writeFile3(tmp, `${JSON.stringify(body)}
 `, { mode: 384 });
     await chmod3(tmp, 384);
     await rename3(tmp, path);
@@ -8268,6 +8323,14 @@ async function saveCache(path, cache) {
   }
 }
 var isStringArray = (value) => Array.isArray(value) && value.every((v) => typeof v === "string");
+var isRuntimeRecord = (value) => {
+  if (typeof value !== "object" || value === null) return false;
+  const { node, project } = value;
+  if (typeof node !== "string") return false;
+  if (project === null) return true;
+  const { version, source } = project ?? {};
+  return typeof version === "string" && PROJECT_SOURCES.includes(source);
+};
 
 // src/lock/package-json.ts
 var FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
@@ -8299,7 +8362,7 @@ function toRef(name, value) {
 }
 
 // src/hook/session-start.ts
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 
 // src/cli/status.ts
 var NOT_LOGGED_IN_MESSAGE = "Not logged in. Run vulnwatch login to log in";
@@ -8319,13 +8382,13 @@ async function status(serverUrl, store, { out, now }, notLoggedIn = NOT_LOGGED_I
 
 // src/hook/session-start.ts
 async function packageJsonRefs(dir) {
-  const text = await readLimited(join7(dir, "package.json"));
+  const text = await readLimited(join8(dir, "package.json"));
   const parsed = text === null ? null : parsePackageJson(text);
   return parsed?.ok ? parsed.packages : [];
 }
 async function syncToLock(cache, dir, lockPackages) {
   cache.checked = new Set([...lockPackages, ...await packageJsonRefs(dir)].map(refKey));
-  cache.findings = cache.findings.filter((f) => cache.checked.has(`${f.package}@${f.version ?? ""}`));
+  cache.findings = cache.findings.filter((f) => isRuntimeFinding(f) || cache.checked.has(`${f.package}@${f.version ?? ""}`));
   pruneShown(cache);
 }
 function addFindings(cache, findings, via) {
@@ -8339,14 +8402,20 @@ function pruneShown(cache) {
 }
 var warnOnce = (env, finding) => {
   if (finding.verdict === "malicious") return env.VULNWATCH_WARN_MALICIOUS === "once";
+  if (finding.verdict === "runtime-eol") return true;
   if (isKnownExploited(finding)) return false;
   return env.VULNWATCH_WARN_VULNERABLE !== "always";
 };
 var SCAN_INTERVAL_MS = 6 * 60 * 60 * 1e3;
 var SCAN_COOLDOWN_MS = 5 * 60 * 1e3;
-var scannedRecently = (cache, lockPackages, now, withinMs) => {
+async function runtimeOf(dir, ctx) {
+  const project = await readProjectNode(dir);
+  return { request: project ? { node: ctx.nodeVersion, project } : { node: ctx.nodeVersion }, record: { node: ctx.nodeVersion, project } };
+}
+var sameRecord = (a, b) => a !== void 0 && a.node === b.node && a.project?.version === b.project?.version && a.project?.source === b.project?.source;
+var scannedRecently = (cache, lockPackages, record, now, withinMs) => {
   const age = now - cache.scannedAt;
-  return age >= 0 && age < withinMs && lockPackages.every((p) => cache.checked.has(refKey(p)));
+  return age >= 0 && age < withinMs && sameRecord(cache.runtime, record) && lockPackages.every((p) => cache.checked.has(refKey(p)));
 };
 async function sessionStart(dir, ctx) {
   const lock = await readLockFile(dir);
@@ -8357,13 +8426,15 @@ async function sessionStart(dir, ctx) {
   }
   const path = await cachePath(dir, ctx.env, ctx.home);
   const cache = await loadCache(path) ?? emptyCache();
-  if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_INTERVAL_MS)) return;
-  const findings = await checkOrNotify(lock.packages, ctx);
+  const runtime = await runtimeOf(dir, ctx);
+  if (scannedRecently(cache, lock.packages, runtime.record, ctx.now(), SCAN_INTERVAL_MS)) return;
+  const findings = await checkOrNotify(lock.packages, ctx, runtime.request);
   if (findings === null) return;
   await syncToLock(cache, dir, lock.packages);
   cache.findings = [];
   addFindings(cache, findings, lock.via);
   cache.scannedAt = ctx.now();
+  cache.runtime = runtime.record;
   await saveCache(path, cache);
 }
 async function userPromptSubmit(dir, prompt, sessionId, ctx) {
@@ -8413,13 +8484,14 @@ async function scanCommand(server, dir, ctx) {
   if (lock.status === "unreadable") return ctx.out(commandOutput([SKIPPED_MESSAGE]));
   const path = await cachePath(dir, ctx.env, ctx.home);
   const cache = await loadCache(path) ?? emptyCache();
-  if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_COOLDOWN_MS)) {
+  const runtime = await runtimeOf(dir, ctx);
+  if (scannedRecently(cache, lock.packages, runtime.record, ctx.now(), SCAN_COOLDOWN_MS)) {
     const minutes = Math.floor((ctx.now() - cache.scannedAt) / 6e4);
     const note = `(scanned ${minutes < 1 ? "just now" : `${minutes} min ago`}, reusing the results)`;
     if (markShown(cache, ctx.env)) await saveCache(path, cache);
     return ctx.out(commandOutput([scanSummary(cache.findings), note]));
   }
-  const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
+  const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()), runtime.request);
   if (result.status === "login") {
     const started = await server.link.start().catch(() => null);
     return ctx.out(commandOutput([started ? authLink(started) : "Could not reach the server to start login. Try again later"]));
@@ -8429,6 +8501,7 @@ async function scanCommand(server, dir, ctx) {
   cache.findings = [];
   addFindings(cache, result.findings, lock.via);
   cache.scannedAt = ctx.now();
+  cache.runtime = runtime.record;
   markShown(cache, ctx.env);
   await saveCache(path, cache);
   ctx.out(commandOutput([scanSummary(cache.findings)]));
@@ -8461,11 +8534,19 @@ async function statusCommand(server, ctx) {
 }
 
 // src/hook/file-changed.ts
+var sameProject = (a, b) => a?.version === b?.version && a?.source === b?.source;
 async function packageJsonChanged(dir, file, ctx) {
   const text = await readLimited(file);
   const parsed = text === null ? null : parsePackageJson(text);
   if (!parsed?.ok) return;
-  await checkChanged(dir, parsed.packages, ctx);
+  const recorded = (await loadCache(await cachePath(dir, ctx.env, ctx.home)))?.runtime;
+  const runtime = recorded && (await readLockFile(dir)).status === "ok" ? await runtimeOf(dir, ctx) : void 0;
+  await checkChanged(dir, parsed.packages, ctx, void 0, void 0, runtime && !sameProject(recorded.project, runtime.record.project) ? runtime : void 0);
+}
+async function runtimeFileChanged(dir, ctx) {
+  const lock = await readLockFile(dir);
+  if (lock.status !== "ok") return;
+  await checkChanged(dir, [], ctx, void 0, void 0, await runtimeOf(dir, ctx));
 }
 async function lockChanged(dir, ctx) {
   const lock = await readLockFile(dir);
@@ -8476,11 +8557,11 @@ async function lockChanged(dir, ctx) {
   }
   await checkChanged(dir, lock.packages, ctx, (cache) => syncToLock(cache, dir, lock.packages), lock.via);
 }
-async function checkChanged(dir, packages, ctx, sync, via) {
+async function checkChanged(dir, packages, ctx, sync, via, runtime) {
   const path = await cachePath(dir, ctx.env, ctx.home);
   const cache = await loadCache(path) ?? emptyCache();
   const changed = packages.filter((p) => !cache.checked.has(refKey(p)));
-  if (changed.length === 0) {
+  if (changed.length === 0 && !runtime) {
     if (sync) {
       await sync(cache);
       if (via) cache.findings = withVia(cache.findings, via);
@@ -8488,10 +8569,14 @@ async function checkChanged(dir, packages, ctx, sync, via) {
     }
     return;
   }
-  const findings = await checkOrNotify(changed, ctx);
+  const findings = await checkOrNotify(changed, ctx, runtime?.request);
   if (findings === null) return;
   if (sync) await sync(cache);
   else for (const p of changed) cache.checked.add(refKey(p));
+  if (runtime) {
+    cache.findings = cache.findings.filter((f) => !isRuntimeFinding(f));
+    cache.runtime = runtime.record;
+  }
   addFindings(cache, findings, via);
   await saveCache(path, cache);
 }
@@ -8500,6 +8585,7 @@ async function checkChanged(dir, packages, ctx, sync, via) {
 var HOOK_EVENTS = ["session-start", "user-prompt-submit", "file-changed"];
 var isHookEvent = (value) => HOOK_EVENTS.includes(value);
 var LOCK_NAMES = /* @__PURE__ */ new Set(["package-lock.json", "pnpm-lock.yaml"]);
+var RUNTIME_FILES = /* @__PURE__ */ new Set([".nvmrc", ".node-version"]);
 var isObject4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function parseHookInput(text) {
   const input = safeJsonParse(text);
@@ -8528,12 +8614,14 @@ function targetOf(event, input) {
   const file = input.file_path;
   if (file === null || !isAbsolute(file) || input.event !== "change" && input.event !== "add") return null;
   if (basename(file) === "package.json") return { kind: "package-json", dir: dirname2(file), file };
+  if (RUNTIME_FILES.has(basename(file))) return { kind: "runtime-file", dir: dirname2(file) };
   return LOCK_NAMES.has(basename(file)) ? { kind: "lock", dir: dirname2(file) } : null;
 }
 async function handleTarget(target, ctx) {
   if (target.kind === "session-start") await sessionStart(target.dir, ctx);
   else if (target.kind === "prompt") await userPromptSubmit(target.dir, target.prompt, target.sessionId, ctx);
   else if (target.kind === "package-json") await packageJsonChanged(target.dir, target.file, ctx);
+  else if (target.kind === "runtime-file") await runtimeFileChanged(target.dir, ctx);
   else await lockChanged(target.dir, ctx);
 }
 
@@ -8641,7 +8729,7 @@ function hookContext(io, deadline) {
   } catch (error) {
     io.err(error.message);
   }
-  return { server, deadline, env: io.env, home: io.home, now: io.now, out: io.out, openUrl: io.openUrl };
+  return { server, deadline, env: io.env, home: io.home, nodeVersion: io.nodeVersion, now: io.now, out: io.out, openUrl: io.openUrl };
 }
 function parse(argv) {
   return parseArgs({ args: argv, allowPositionals: true, options: { help: { type: "boolean", short: "h" } } });
@@ -8686,6 +8774,7 @@ void run(process.argv.slice(2), {
   now: Date.now,
   stdin: readStdin,
   home: homedir(),
+  nodeVersion: process.versions.node,
   openUrl: (url, serverUrl) => {
     const command = browserCommand(url, serverUrl, process.platform, process.env);
     if (command) launch(command);

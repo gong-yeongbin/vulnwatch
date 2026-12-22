@@ -25,6 +25,7 @@ function io(env: Record<string, string | undefined> = {}, cwd = '/nonexistent-di
 		stdin: () => Promise.resolve(''),
 		home: '/nonexistent-home',
 		openUrl: () => false,
+		nodeVersion: '99.1.2',
 	};
 	return { value, out, err, store };
 }

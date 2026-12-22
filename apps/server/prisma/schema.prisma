@@ -67,6 +67,22 @@ model known_exploited_cves {
   date_added DateTime @db.Date
 }
 
+// Node.js 코어 취약점(nodejs/security-wg vuln/core/index.json). id는 피드의 키(번호)다.
+// 매일 피드 전체로 바꾼다. 설명 문장은 저장하지 않는다. cves는 KEV와 FK 없이 이어 본다
+model node_core_vulnerabilities {
+  id         String   @id
+  cves       String[]
+  vulnerable String
+  patched    String?
+  severity   String
+}
+
+// Node.js 메이저별 지원 종료일(nodejs/Release schedule.json). major는 'v22' 같은 원문 키다
+model node_release_schedule {
+  major    String   @id
+  end_date DateTime @db.Date
+}
+
 // Google 계정으로 로그인한 사용자. google_sub(ID 토큰의 sub)로 찾는다
 model users {
   id             Int              @id @default(autoincrement())

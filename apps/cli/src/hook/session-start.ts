@@ -1,11 +1,12 @@
 import { join } from 'node:path';
-import { type Cache, cachePath, emptyCache, loadCache, saveCache } from '../cache';
-import type { Finding } from '../api/client';
+import { type Cache, cachePath, emptyCache, loadCache, type RuntimeRecord, saveCache } from '../cache';
+import { type Finding, isRuntimeFinding, type RuntimeRequest } from '../api/client';
 import { readLimited } from '../io/safe-read';
 import { readLockFile, refKey } from '../lock';
 import { type Via, withVia } from '../lock/graph';
 import { parsePackageJson } from '../lock/package-json';
 import type { PackageRef } from '../name';
+import { readProjectNode } from '../project-node';
 import { checkOrNotify, checkWithin, type HookContext } from './check';
 import { SKIPPED_MESSAGE } from '../cli/scan';
 import { clean, isKnownExploited, sortFindings } from '../cli/output';
@@ -20,10 +21,10 @@ async function packageJsonRefs(dir: string): Promise<PackageRef[]> {
 }
 
 // (a)를 지금 lock 전체 + package.json 항목으로 새로 쓰고, findings에서 이제 (a)에 없는 이름@버전의 결과는 지운다.
-// SessionStart와 lock이 바뀐 FileChanged가 쓴다
+// 런타임 결과(Node.js)는 lock과 상관없으므로 남긴다. SessionStart와 lock이 바뀐 FileChanged가 쓴다
 export async function syncToLock(cache: Cache, dir: string, lockPackages: PackageRef[]): Promise<void> {
 	cache.checked = new Set([...lockPackages, ...(await packageJsonRefs(dir))].map(refKey));
-	cache.findings = cache.findings.filter((f) => cache.checked.has(`${f.package}@${f.version ?? ''}`));
+	cache.findings = cache.findings.filter((f) => isRuntimeFinding(f) || cache.checked.has(`${f.package}@${f.version ?? ''}`));
 	pruneShown(cache);
 }
 
@@ -42,9 +43,11 @@ function pruneShown(cache: Cache): void {
 
 // 결과별 반복 방식. 공격이 확인된(KEV) 취약은 설정 없이 항상 프롬프트마다(고칠 때까지).
 // 악성은 always(프롬프트마다)가 기본이고 VULNWATCH_WARN_MALICIOUS가 once일 때만 한 번만(악성의 known_exploited는 보지 않는다),
-// 그 밖의 취약은 once(한 번만)가 기본이고 VULNWATCH_WARN_VULNERABLE이 always일 때만 프롬프트마다. 그 밖(없음·모르는 값)은 기본을 따른다
+// 그 밖의 취약(Node.js 런타임 취약 포함)은 once(한 번만)가 기본이고 VULNWATCH_WARN_VULNERABLE이 always일 때만 프롬프트마다. 그 밖(없음·모르는 값)은 기본을 따른다.
+// Node.js 지원 종료(EOL)는 설정과 상관없이 한 번만
 export const warnOnce = (env: HookContext['env'], finding: Finding): boolean => {
 	if (finding.verdict === 'malicious') return env.VULNWATCH_WARN_MALICIOUS === 'once';
+	if (finding.verdict === 'runtime-eol') return true;
 	if (isKnownExploited(finding)) return false;
 	return env.VULNWATCH_WARN_VULNERABLE !== 'always';
 };
@@ -55,13 +58,24 @@ export const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 // /vulnwatch:scan을 연달아 입력해도 이 시간 안이면 캐시 결과를 다시 보인다(서버에 묻지 않는다)
 export const SCAN_COOLDOWN_MS = 5 * 60 * 1000;
 
-// 마지막 전체 검사가 withinMs 안이고(시각이 미래면 아님) lock의 모든 항목을 이미 검사했는가
-const scannedRecently = (cache: Cache, lockPackages: PackageRef[], now: number, withinMs: number): boolean => {
+// 함께 검사할 Node.js: 훅을 실행하는 버전과 dir(프로젝트 루트)이 지정한 버전. request는 서버로 보낼 값, record는 캐시에 남길 값
+export async function runtimeOf(dir: string, ctx: HookContext): Promise<{ request: RuntimeRequest; record: RuntimeRecord }> {
+	const project = await readProjectNode(dir);
+	return { request: project ? { node: ctx.nodeVersion, project } : { node: ctx.nodeVersion }, record: { node: ctx.nodeVersion, project } };
+}
+
+const sameRecord = (a: RuntimeRecord | undefined, b: RuntimeRecord): boolean =>
+	a !== undefined && a.node === b.node && a.project?.version === b.project?.version && a.project?.source === b.project?.source;
+
+// 마지막 전체 검사가 withinMs 안이고(시각이 미래면 아님) lock의 모든 항목을 이미 검사했고, 그때의 Node.js 기록이 지금과 같은가
+// (Node.js 버전·프로젝트 지정 버전이 바뀌었거나 기록이 없는 이전 형식 캐시면 다시 검사한다)
+const scannedRecently = (cache: Cache, lockPackages: PackageRef[], record: RuntimeRecord, now: number, withinMs: number): boolean => {
 	const age = now - cache.scannedAt;
-	return age >= 0 && age < withinMs && lockPackages.every((p) => cache.checked.has(refKey(p)));
+	return age >= 0 && age < withinMs && sameRecord(cache.runtime, record) && lockPackages.every((p) => cache.checked.has(refKey(p)));
 };
 
-// SessionStart: cwd의 lock 전체를 검사해 findings를 새로 쓴다(최근에 검사했고 lock이 그대로면 건너뛴다). 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
+// SessionStart: cwd의 lock 전체와 Node.js(실행 중인 버전·cwd가 지정한 버전)를 검사해 findings를 새로 쓴다
+// (최근에 검사했고 lock·Node.js가 그대로면 건너뛴다. lock이 없으면 Node.js도 보지 않는다). 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
 // 건너뜀·로그인 안내만 낸다(연동 직후 UserPromptSubmit이 대신 부를 때도 같다)
 export async function sessionStart(dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
@@ -72,8 +86,9 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 	}
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = (await loadCache(path)) ?? emptyCache();
-	if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_INTERVAL_MS)) return;
-	const findings = await checkOrNotify(lock.packages, ctx);
+	const runtime = await runtimeOf(dir, ctx);
+	if (scannedRecently(cache, lock.packages, runtime.record, ctx.now(), SCAN_INTERVAL_MS)) return;
+	const findings = await checkOrNotify(lock.packages, ctx, runtime.request);
 	if (findings === null) return;
 
 	// 서버가 정상 응답했을 때만 캐시를 고친다
@@ -81,6 +96,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 	cache.findings = [];
 	addFindings(cache, findings, lock.via);
 	cache.scannedAt = ctx.now();
+	cache.runtime = runtime.record;
 	await saveCache(path, cache);
 }
 
@@ -140,21 +156,22 @@ function pluginCommand(prompt: string): PluginCommand | null {
 	return match ? (match[1] as PluginCommand) : null;
 }
 
-// /vulnwatch:scan: cwd의 lock 전체를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 stopReason으로 낸다(once 설정과 상관없이).
-// 5분 안에 검사했고 lock이 그대로면 서버에 묻지 않고 캐시 결과를 낸다. 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
+// /vulnwatch:scan: cwd의 lock 전체와 Node.js를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 stopReason으로 낸다(once 설정과 상관없이).
+// 5분 안에 검사했고 lock·Node.js가 그대로면 서버에 묻지 않고 캐시 결과를 낸다. 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
 async function scanCommand(server: Server, dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
 	if (lock.status === 'missing') return ctx.out(commandOutput(['vulnwatch: no lock file in this folder']));
 	if (lock.status === 'unreadable') return ctx.out(commandOutput([SKIPPED_MESSAGE]));
 	const path = await cachePath(dir, ctx.env, ctx.home);
 	const cache = (await loadCache(path)) ?? emptyCache();
-	if (scannedRecently(cache, lock.packages, ctx.now(), SCAN_COOLDOWN_MS)) {
+	const runtime = await runtimeOf(dir, ctx);
+	if (scannedRecently(cache, lock.packages, runtime.record, ctx.now(), SCAN_COOLDOWN_MS)) {
 		const minutes = Math.floor((ctx.now() - cache.scannedAt) / 60_000);
 		const note = `(scanned ${minutes < 1 ? 'just now' : `${minutes} min ago`}, reusing the results)`;
 		if (markShown(cache, ctx.env)) await saveCache(path, cache);
 		return ctx.out(commandOutput([scanSummary(cache.findings), note]));
 	}
-	const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()));
+	const result = await checkWithin(lock.packages, server.url, server.auth, Math.max(0, ctx.deadline - Date.now()), runtime.request);
 	if (result.status === 'login') {
 		const started = await server.link.start().catch(() => null);
 		return ctx.out(commandOutput([started ? authLink(started) : 'Could not reach the server to start login. Try again later']));
@@ -165,6 +182,7 @@ async function scanCommand(server: Server, dir: string, ctx: HookContext): Promi
 	cache.findings = [];
 	addFindings(cache, result.findings, lock.via);
 	cache.scannedAt = ctx.now();
+	cache.runtime = runtime.record;
 	markShown(cache, ctx.env);
 	await saveCache(path, cache);
 	ctx.out(commandOutput([scanSummary(cache.findings)]));

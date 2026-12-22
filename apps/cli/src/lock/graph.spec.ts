@@ -64,4 +64,12 @@ describe('withVia', () => {
 		expect(old.via).toEqual(['old']);
 		expect('via' in result[1]!).toBe(false);
 	});
+
+	it('런타임 결과에는 via를 달지 않는다. 같은 이름·버전의 npm node 패키지에는 단다 (T54)', () => {
+		const npm = finding({ package: 'node', version: '24.1.0' });
+		const runtime = finding({ verdict: 'runtime-vulnerable', package: 'node', version: '24.1.0', source: 'runtime', via: ['stale'] });
+		const [a, b] = withVia([npm, runtime], new Map([['node@24.1.0', ['express']]]));
+		expect(a!.via).toEqual(['express']);
+		expect(b).not.toHaveProperty('via');
+	});
 });

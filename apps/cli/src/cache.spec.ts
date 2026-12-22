@@ -91,4 +91,50 @@ describe('로컬 캐시 (T154)', () => {
 		await expect(saveCache(path, emptyCache())).resolves.toBeUndefined();
 		await chmod(dir, 0o700);
 	});
+
+	it('런타임 결과(source 포함)가 든 캐시를 읽고, 런타임 결과에 source가 없으면 깨진 캐시다 (T27)', async () => {
+		const path = await cachePath(project, {}, home);
+		await mkdir(join(path, '..'), { recursive: true });
+		const runtime = { verdict: 'runtime-eol', package: 'node', version: '18', id: null, severity: null, fixed: null, known_exploited: false, source: '.nvmrc' };
+		const npm = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-1', severity: null, fixed: null, known_exploited: false };
+		await writeFile(path, JSON.stringify({ checked: ['lodash@4.17.20'], findings: [runtime, npm] }));
+		expect((await loadCache(path))?.findings).toEqual([runtime, npm]);
+
+		await writeFile(path, JSON.stringify({ checked: [], findings: [{ ...runtime, source: undefined }] }));
+		expect(await loadCache(path)).toBeNull();
+	});
+
+	describe('Node.js 기록 (T32)', () => {
+		const write = async (body: object) => {
+			const path = await cachePath(project, {}, home);
+			await mkdir(join(path, '..'), { recursive: true });
+			await writeFile(path, JSON.stringify(body));
+			return path;
+		};
+
+		it('(1)(2) Node 버전·프로젝트 기록 왕복, 프로젝트 없음(null)은 기록 없음과 구별된다', async () => {
+			const path = await cachePath(project, {}, home);
+			await saveCache(path, { ...cache(), runtime: { node: '24.1.0', project: { version: '18', source: '.nvmrc' } } });
+			expect((await loadCache(path))?.runtime).toEqual({ node: '24.1.0', project: { version: '18', source: '.nvmrc' } });
+
+			await saveCache(path, { ...cache(), runtime: { node: '24.1.0', project: null } });
+			const loaded = await loadCache(path);
+			expect(loaded?.runtime).toEqual({ node: '24.1.0', project: null });
+			expect(loaded).toHaveProperty('runtime');
+		});
+
+		it('(3) 기록 필드가 없는 캐시는 기존 값 그대로, 기록 없음(runtime 키 없음)', async () => {
+			const path = await write({ checked: ['a@1.0.0'], findings: [], shown: ['k'], scannedAt: 5 });
+			const loaded = await loadCache(path);
+			expect(loaded).toEqual({ checked: new Set(['a@1.0.0']), findings: [], shown: new Set(['k']), scannedAt: 5 });
+			expect(loaded).not.toHaveProperty('runtime');
+		});
+
+		it.each([{ node: 24 }, { node: '24.1.0' }, { node: '24.1.0', project: { version: 18, source: '.nvmrc' } }, { node: '24.1.0', project: { version: '18', source: 'nvm' } }, null, 'x'])(
+			'(4) 기록 형식이 틀리면(%j) 깨진 캐시',
+			async (runtime) => {
+				expect(await loadCache(await write({ checked: [], runtime }))).toBeNull();
+			},
+		);
+	});
 });

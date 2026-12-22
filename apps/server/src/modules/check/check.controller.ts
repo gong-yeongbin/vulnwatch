@@ -14,6 +14,6 @@ export class CheckController {
 	@Post('check')
 	@HttpCode(200)
 	async check(@Body() body: CheckRequestDto): Promise<CheckResponse> {
-		return { results: await this.checks.check(body.packages) };
+		return { results: await this.checks.check(body.packages, body.runtime) };
 	}
 }

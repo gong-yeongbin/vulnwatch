@@ -1,8 +1,8 @@
 ### 패키지 검사 (액세스 토큰 필요, 사용자당 분당 120회, 요청당 200개까지)
 # 토큰은 oauth.http의 기기 코드 흐름으로 받는다. 없거나 틀리면 401 + WWW-Authenticate
-# OSV·CISA KEV 데이터(DB)만 본다. 정확한 version이면 취약점까지, 없거나 범위(^4.17.0)면 모든 버전을 덮는 악성 신고만 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
+# OSV·CISA KEV·Node.js 보안 데이터(DB)만 본다. 정확한 version이면 취약점까지, 없거나 범위(^4.17.0)면 모든 버전을 덮는 악성 신고만 본다. 결과에는 문제 있는 패키지만 정렬돼 나온다
 # 결과 필드: verdict·package·version·id·severity·fixed·known_exploited(id·별칭 중 하나라도 CISA KEV에 있으면 true, 악성은 false)
-# 순서: 악성 → known_exploited 취약 → 나머지 취약(각각 심각도 순)
+# 순서: 악성 → known_exploited 취약 → 나머지 취약(각각 심각도 순) → Node.js 지원 종료
 POST {{baseUrl}}/api/check
 Content-Type: application/json
 Authorization: Bearer {{accessToken}}
@@ -13,6 +13,20 @@ Authorization: Bearer {{accessToken}}
 		{ "name": "lodash", "version": "4.17.21" },
 		{ "name": "lodash" }
 	]
+}
+
+### Node.js 런타임 함께 검사 (runtime은 선택. node는 훅을 실행하는 Node.js, project는 프로젝트가 지정한 버전)
+# verdict 네 가지: malicious·vulnerable(npm 패키지), runtime-vulnerable(Node.js 취약점)·runtime-eol(Node.js 지원 종료)
+# 런타임 결과는 package가 node이고 source(runtime 또는 .nvmrc·.node-version·volta·engines)가 붙는다
+# node는 정식 x.y.z, project.version은 x.y.z(취약점·지원 종료) 또는 메이저만(지원 종료만). 형식이 아니면 그 값의 결과만 빠진다
+# 같은 정확한 버전이면 runtime 결과 하나만 나온다. 순서: 악성 → known_exploited 취약 → 나머지 취약(npm·런타임, 심각도 순) → 지원 종료
+POST {{baseUrl}}/api/check
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+	"packages": [{ "name": "lodash", "version": "4.17.20" }],
+	"runtime": { "node": "24.1.0", "project": { "version": "18", "source": ".nvmrc" } }
 }
 
 ### 서버 상태

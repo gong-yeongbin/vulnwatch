@@ -2,7 +2,7 @@ import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
 import { Session } from '../auth/session';
-import { checkWithin } from './check';
+import { checkOrNotify, checkWithin, type HookContext } from './check';
 
 const SERVER = 'https://vulnwatch.example.test';
 const NOW = Date.parse('2026-12-10T00:00:00Z');
@@ -47,6 +47,29 @@ describe('훅 검사: 시간 제한·fail-open·401 재시도', () => {
 	it('보낼 패키지가 없으면 서버에 묻지 않는다', async () => {
 		expect(await checkWithin([], SERVER, session().auth)).toEqual({ status: 'ok', findings: [] });
 		expect(checks).toEqual([]);
+	});
+
+	describe('runtime이 있으면 패키지 0개여도 요청 한 번 (T30)', () => {
+		const EOL = { verdict: 'runtime-eol', package: 'node', version: '24.1.0', id: null, severity: null, fixed: null, known_exploited: false, source: 'runtime' };
+		const context = (out: string[]): HookContext => {
+			const { auth, store } = session();
+			return { server: { url: SERVER, auth, store, link: { start: () => Promise.resolve(null) } as never }, deadline: Date.now() + 8000, env: {}, home: '/nonexistent', nodeVersion: '24.1.0', now: () => NOW, out: (l) => out.push(l), openUrl: () => false };
+		};
+
+		it('checkWithin·checkOrNotify', async () => {
+			check = () => HttpResponse.json({ results: [EOL] });
+			expect(await checkWithin([], SERVER, session().auth, undefined, { node: '24.1.0' })).toEqual({ status: 'ok', findings: [EOL] });
+			expect(checks).toHaveLength(1);
+			expect(await checkOrNotify([], context([]), { node: '24.1.0' })).toEqual([EOL]);
+			expect(checks).toHaveLength(2);
+		});
+
+		it('서버 500이면 checkOrNotify는 건너뜀 한 줄과 null', async () => {
+			check = () => new HttpResponse(null, { status: 500 });
+			const out: string[] = [];
+			expect(await checkOrNotify([], context(out), { node: '24.1.0' })).toBeNull();
+			expect(out).toHaveLength(1);
+		});
 	});
 
 	it.each([

@@ -83,7 +83,8 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 		server.resetHandlers();
 	});
 
-	it('세션 시작·package.json·lock 변경 모두 본문은 이름·버전뿐이고 해시·경로·원격 주소·파일 내용이 없다 (T161)', async () => {
+	it('세션 시작은 이름·버전과 Node.js 버전, package.json·lock 변경은 이름·버전뿐이고 해시·경로·원격 주소·파일 내용이 없다 (T161, T67)', async () => {
+		await writeFile(join(project, '.nvmrc'), '18');
 		await runHookCommand('session-start', { cwd: project }, opts());
 		await writeFile(join(project, 'package.json'), JSON.stringify({ dependencies: { lodash: '4.17.20', b: '^2.0.0', c: '^3.0.0' } }));
 		await runHookCommand('file-changed', pkgChanged(), opts());
@@ -92,9 +93,13 @@ describe('훅 실행과 서버 요청 (T97, T98, T99, T155, T156, T161, T166)', 
 
 		expect(checks()).toHaveLength(3);
 		const id = await projectId(project);
-		for (const { body } of checks()) {
-			const parsed = JSON.parse(body) as { packages: Record<string, unknown>[] };
-			expect(Object.keys(parsed)).toEqual(['packages']);
+		for (const [i, { body }] of checks().entries()) {
+			const parsed = JSON.parse(body) as { packages: Record<string, unknown>[]; runtime?: { project?: object } };
+			if (i === 0) {
+				expect(Object.keys(parsed)).toEqual(['packages', 'runtime']);
+				expect(Object.keys(parsed.runtime!)).toEqual(['node', 'project']);
+				expect(Object.keys(parsed.runtime!.project!)).toEqual(['version', 'source']);
+			} else expect(Object.keys(parsed)).toEqual(['packages']);
 			for (const p of parsed.packages) expect(Object.keys(p).every((k) => k === 'name' || k === 'version')).toBe(true);
 			for (const secret of [id, project, 'secret-project', 'secret-org', REMOTE, 'dependencies', 'lockfileVersion']) expect(body).not.toContain(secret);
 		}

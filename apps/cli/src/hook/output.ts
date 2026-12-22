@@ -11,8 +11,10 @@ const EVENT_NAMES: Record<HookEvent, string> = {
 	'file-changed': 'FileChanged',
 };
 
-// 결과 키: [판정, 패키지, 버전, ID]의 JSON(버전 범위에 |가 들어갈 수 있어 구분 문자를 쓰지 않는다)
-export const findingKey = (finding: Finding): string => JSON.stringify([finding.verdict, finding.package, finding.version ?? '', finding.id ?? '']);
+// 결과 키: [판정, 패키지, 버전, ID]의 JSON(버전 범위에 |가 들어갈 수 있어 구분 문자를 쓰지 않는다).
+// 런타임 결과는 source를 더한다(실행 중인 Node.js와 .nvmrc가 같은 버전이어도 따로 본다). source가 없는 결과는 이전 형식 그대로
+export const findingKey = (finding: Finding): string =>
+	JSON.stringify([finding.verdict, finding.package, finding.version ?? '', finding.id ?? '', ...(finding.source ? [finding.source] : [])]);
 
 // 이름 규칙에 어긋난 항목은 버리고(서버 응답·캐시 파일을 믿지 않는다), 같은 결과 중복도 뺀다
 export function validFindings(findings: Finding[]): Finding[] {
@@ -25,7 +27,7 @@ export function validFindings(findings: Finding[]): Finding[] {
 	});
 }
 
-// Claude(additionalContext)에는 formatFinding 줄(판정·패키지@버전·ID·심각도·known_exploited·fixed=)만,
+// Claude(additionalContext)에는 formatFinding 줄(판정·패키지@버전·ID·심각도·known_exploited·fixed=·via=·source=)만,
 // 사용자(systemMessage)에는 같은 필드로 만든 읽기 쉬운 경고(색은 ANSI SGR. 평소 흐리게 보여 눈에 띄게 한다)
 export function findingsOutput(event: HookEvent, findings: Finding[]): string {
 	const context = findings.map(formatFinding).join('\n');
@@ -39,25 +41,29 @@ const RESET = '\u001b[0m';
 const nameOf = (f: Finding): string => `${clean(f.package)}@${f.version === null ? 'all versions' : clean(f.version)}`;
 const viaOfFinding = (f: Finding): string => (f.via?.length ? ` · via ${clean(viaText(f.via))}` : '');
 
-// 묶음 안 순서: 공격이 확인된(KEV) 취약 먼저, 그다음 심각도
-const lineOrder = (a: Finding, b: Finding): number => Number(isKnownExploited(b)) - Number(isKnownExploited(a)) || severityRank(a.severity) - severityRank(b.severity);
-// 묶음 순서: KEV 취약이 있는 패키지 먼저, 그다음 패키지 전체에서 가장 심각한 결과 순
+const isEol = (f: Finding): boolean => f.verdict === 'runtime-eol';
+// 묶음 안 순서: 공격이 확인된(KEV) 취약 먼저, 그다음 심각도, 지원 종료(EOL) 줄은 끝
+const lineOrder = (a: Finding, b: Finding): number =>
+	Number(isKnownExploited(b)) - Number(isKnownExploited(a)) || Number(isEol(a)) - Number(isEol(b)) || severityRank(a.severity) - severityRank(b.severity);
+// 묶음 순서: KEV 취약이 있는 묶음 먼저, EOL만 있는 묶음은 끝, 그 밖은 묶음 전체에서 가장 심각한 결과 순
 const groupOrder = (a: Finding[], b: Finding[]): number =>
-	Number(b.some(isKnownExploited)) - Number(a.some(isKnownExploited)) || Math.min(...a.map((f) => severityRank(f.severity))) - Math.min(...b.map((f) => severityRank(f.severity)));
+	Number(b.some(isKnownExploited)) - Number(a.some(isKnownExploited)) ||
+	Number(a.every(isEol)) - Number(b.every(isEol)) ||
+	Math.min(...a.map((f) => severityRank(f.severity))) - Math.min(...b.map((f) => severityRank(f.severity)));
 
-// 패키지@버전마다 머리줄(경유하는 직접 의존)과 그 아래 결과 한 줄씩으로 묶는다.
+// 패키지@버전(런타임 결과는 버전·source)마다 머리줄(경유하는 직접 의존, 런타임은 출처)과 그 아래 결과 한 줄씩으로 묶는다.
 // 머리줄은 이모지와 판정 이름. KEV 취약이 있는 묶음은 이모지 대신 ❗, KEV 결과 줄만 빨강이다
 function groupedLines(findings: Finding[], color: string, emoji: string, label: string, detail: (f: Finding) => string): string[] {
 	const groups = new Map<string, Finding[]>();
 	for (const f of findings) {
-		const key = `${f.package}@${f.version ?? ''}`;
+		const key = `${f.package}@${f.version ?? ''}\0${f.source ?? ''}`;
 		const group = groups.get(key);
 		if (group) group.push(f);
 		else groups.set(key, [f]);
 	}
 	const sorted = [...groups.values()].map((group) => group.sort(lineOrder)).sort(groupOrder);
 	return sorted.flatMap((group) => [
-		`  ${color}${group.some(isKnownExploited) ? '❗' : emoji} ${label} ${nameOf(group[0]!)}${viaOfFinding(group[0]!)}${RESET}`,
+		`  ${color}${group.some(isKnownExploited) ? '❗' : emoji} ${label} ${nameOf(group[0]!)}${viaOfFinding(group[0]!)}${group[0]!.source ? ` (${group[0]!.source})` : ''}${RESET}`,
 		...group.map((f) => `      ${isKnownExploited(f) ? RED : color}${detail(f)}${RESET}`),
 	]);
 }
@@ -65,18 +71,23 @@ function groupedLines(findings: Finding[], color: string, emoji: string, label: 
 const vulnerableDetail = (f: Finding): string =>
 	`${[f.id ?? 'unknown id', f.severity].filter(Boolean).map((v) => clean(v!)).join(', ')} — ${f.fixed ? `fixed in ${clean(f.fixed)}` : 'no fix available'}`;
 const maliciousDetail = (f: Finding): string => `${clean(f.id ?? 'unknown id')} — remove this package`;
+const runtimeDetail = (f: Finding): string => (isEol(f) ? `${nameOf(f)} — end-of-life, upgrade to a supported major` : vulnerableDetail(f));
 
 // 사용자에게 보이는 경고. 서버가 준 값만 clean을 거친다(줄 전체에 걸면 색 코드의 ESC까지 지워진다). 악성이 먼저.
-// 묶음 머리줄은 [Malicious]·[Vulnerable], 공격이 확인된(KEV) 취약은 개수를 첫 줄 괄호에 따로 센다(악성의 known_exploited는 보지 않는다)
+// 묶음 머리줄은 [Malicious]·[Vulnerable]·[Node.js](node@버전 (출처), 취약 줄과 지원 종료 줄).
+// 공격이 확인된(KEV) 취약은 개수를 첫 줄 괄호에 따로 센다(악성의 known_exploited는 보지 않는다)
 export function findingsMessage(findings: Finding[]): string {
+	const runtime = (f: Finding) => f.verdict === 'runtime-vulnerable' || isEol(f);
 	const lines = [
 		...groupedLines(findings.filter((f) => f.verdict === 'malicious'), RED, '🚨', '[Malicious]', maliciousDetail),
-		...groupedLines(findings.filter((f) => f.verdict !== 'malicious'), YELLOW, '🔸', '[Vulnerable]', vulnerableDetail),
+		...groupedLines(findings.filter((f) => f.verdict === 'vulnerable'), YELLOW, '🔸', '[Vulnerable]', vulnerableDetail),
+		...groupedLines(findings.filter(runtime), YELLOW, '🔸', '[Node.js]', runtimeDetail),
 	];
-	// 머리줄은 판정별 개수(0건은 뺀다). KEV 취약이 있으면 뒤에 괄호로
+	// 머리줄은 판정별 개수(0건은 뺀다). 런타임 취약은 vulnerable에 세고 지원 종료는 세지 않는다. KEV 취약이 있으면 뒤에 괄호로
 	const malicious = findings.filter((f) => f.verdict === 'malicious').length;
+	const vulnerable = findings.filter((f) => f.verdict === 'vulnerable' || f.verdict === 'runtime-vulnerable').length;
 	const exploited = findings.filter(isKnownExploited).length;
-	const counts = [malicious && `${malicious} malicious`, findings.length - malicious && `${findings.length - malicious} vulnerable`].filter(Boolean).join(', ') + (exploited ? ` (❗ ${exploited} known exploited)` : '');
+	const counts = [malicious && `${malicious} malicious`, vulnerable && `${vulnerable} vulnerable`].filter(Boolean).join(', ') + (exploited ? ` (❗ ${exploited} known exploited)` : '');
 	// 맨 앞 줄바꿈: Claude Code가 앞에 붙이는 "UserPromptSubmit says:" 다음 줄에서 경고가 시작되게
 	return ['', `${RED}⚠️  vulnwatch: ${counts}${RESET}`, ...lines].join('\n');
 }

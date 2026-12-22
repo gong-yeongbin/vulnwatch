@@ -35,6 +35,8 @@ export type Io = {
 	home: string;
 	// hook: 로그인 링크를 기본 브라우저로 연다. 열 수 없는 주소·환경이면 false(main.ts가 io/browser로 연결한다)
 	openUrl: (url: string, serverUrl: string) => boolean;
+	// hook·scan: 이 CLI를 실행하는 Node.js 버전(process.versions.node). 서버에 함께 검사를 맡긴다
+	nodeVersion: string;
 };
 
 // 종료 코드를 돌려준다. scan은 검사 결과·장애·잘못된 서버 주소·로그인 필요와 상관없이 0이고(훅에서 0이 아니면 차단이 된다),
@@ -90,7 +92,7 @@ function hookContext(io: Io, deadline: number): HookContext {
 	} catch (error) {
 		io.err((error as Error).message);
 	}
-	return { server, deadline, env: io.env, home: io.home, now: io.now, out: io.out, openUrl: io.openUrl };
+	return { server, deadline, env: io.env, home: io.home, nodeVersion: io.nodeVersion, now: io.now, out: io.out, openUrl: io.openUrl };
 }
 
 function parse(argv: string[]) {

@@ -1,4 +1,4 @@
-import type { Finding } from '../api/client';
+import { type Finding, isRuntimeFinding } from '../api/client';
 
 // 의존 그래프. roots: package.json에 직접 적은 의존(label: package.json에 적은 이름, key: 설치된 "이름@버전"),
 // edges: "이름@버전" → 그 패키지가 쓰는 "이름@버전", peers: 그 패키지가 선언한 피어 의존이 풀린 "이름@버전".
@@ -54,10 +54,11 @@ export function viaOf(graph: Graph): Via {
 	return new Map([...labels].map(([key, names]) => [key, [...names].sort()]));
 }
 
-// 결과마다 경유하는 직접 의존을 단다(없으면 뺀다). 서버에는 보내지 않고 로컬 캐시·화면에만 쓴다
+// 결과마다 경유하는 직접 의존을 단다(없으면 뺀다). 서버에는 보내지 않고 로컬 캐시·화면에만 쓴다.
+// Node.js 런타임 결과는 lock의 패키지가 아니므로 달지 않는다(npm node 패키지와 이름·버전이 같아도)
 export function withVia(findings: Finding[], via: Via): Finding[] {
 	return findings.map((finding) => {
-		const names = via.get(`${finding.package}@${finding.version ?? ''}`);
+		const names = isRuntimeFinding(finding) ? undefined : via.get(`${finding.package}@${finding.version ?? ''}`);
 		const copy = { ...finding };
 		delete copy.via;
 		if (names) copy.via = names;

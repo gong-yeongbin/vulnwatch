@@ -2,20 +2,23 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { arrayBufferOf, kevFixture, osvFixture, readFixture } from '../../../../test/fixtures';
+import { arrayBufferOf, kevFixture, nodeIndexFixture, nodeScheduleFixture, osvFixture, readFixture } from '../../../../test/fixtures';
 import { HttpsClient } from '@/infra/https/https.client';
 import { PrismaAdvisoryReader } from '@/modules/check/adapters/prisma-advisory.reader';
 import { PrismaService } from '@/infra/prisma/prisma.service';
 import { KevUpdateService } from '../kev-update.service';
 import { OsvImportService } from '../osv-import.service';
+import { NodeRuntimeUpdateService } from '../node-runtime-update.service';
 import { OsvUpdateService } from '../osv-update.service';
 import { CisaKevSource, KEV_FEED_URL } from './cisa-kev.source';
+import { NODE_SCHEDULE_URL, NODE_VULNERABILITIES_URL, NodejsGithubSource } from './nodejs-github.source';
 import { OSV_BASE_URL, OsvStorageSource } from './osv-storage.source';
 import { PrismaKnownExploitedRepository } from './prisma-known-exploited.repository';
+import { PrismaNodeRuntimeRepository } from './prisma-node-runtime.repository';
 import { OSV_CURSOR, PrismaVulnerabilityRepository } from './prisma-vulnerability.repository';
 
 // 실제 vulnwatch database와 실제 adapter로 수집 전체를 본다. 외부 요청은 msw가 fixture로 응답한다
-// (`pnpm docker:up && pnpm db:deploy` 선행). vulnerabilities·known_exploited_cves 테이블을 비우고 쓴다(e2e도 비우고 쓴다, 파일은 차례로 돈다)
+// (`pnpm docker:up && pnpm db:deploy` 선행). vulnerabilities·known_exploited_cves·Node 두 테이블을 비우고 쓴다(e2e도 비우고 쓴다, 파일은 차례로 돈다)
 describe('수집 (통합)', () => {
 	const prisma = new PrismaService(new ConfigService({ DATABASE_URL: process.env.DATABASE_URL }));
 	const https = new HttpsClient();
@@ -23,12 +26,16 @@ describe('수집 (통합)', () => {
 	const osvSource = new OsvStorageSource(https);
 	const knownExploited = new PrismaKnownExploitedRepository(prisma);
 	const kevUpdate = () => new KevUpdateService(new CisaKevSource(https), knownExploited).update();
+	const nodeRuntime = new PrismaNodeRuntimeRepository(prisma);
+	const nodeUpdate = () => new NodeRuntimeUpdateService(new NodejsGithubSource(https), nodeRuntime).update();
 
 	let dump = 'all.zip';
 	let modified = '';
 	let failingRecord: string | null = null;
 	let missingRecord: string | null = null;
 	let kevResponse: () => Response = () => HttpResponse.json(kevFixture() as object);
+	let nodeIndexResponse: () => Response = () => HttpResponse.json(nodeIndexFixture() as object);
+	let nodeScheduleResponse: () => Response = () => HttpResponse.json(nodeScheduleFixture() as object);
 	const server = setupServer(
 		http.get(`${OSV_BASE_URL}/all.zip`, () => HttpResponse.arrayBuffer(arrayBufferOf(readFixture('osv', dump)))),
 		http.get(`${OSV_BASE_URL}/modified_id.csv`, () => HttpResponse.text(modified)),
@@ -38,6 +45,8 @@ describe('수집 (통합)', () => {
 			return id === failingRecord ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(osvFixture(id) as object);
 		}),
 		http.get(KEV_FEED_URL, () => kevResponse()),
+		http.get(NODE_VULNERABILITIES_URL, () => nodeIndexResponse()),
+		http.get(NODE_SCHEDULE_URL, () => nodeScheduleResponse()),
 	);
 
 	const snapshot = async () => ({
@@ -53,6 +62,8 @@ describe('수집 (통합)', () => {
 		await prisma.vulnerabilities.deleteMany();
 		await prisma.collect_state.deleteMany({ where: { name: OSV_CURSOR } });
 		await prisma.known_exploited_cves.deleteMany();
+		await prisma.node_core_vulnerabilities.deleteMany();
+		await prisma.node_release_schedule.deleteMany();
 	});
 
 	afterAll(async () => {
@@ -202,6 +213,86 @@ describe('수집 (통합)', () => {
 
 			await new OsvImportService(osvSource, vulnerabilities).importAll();
 			expect(await rows()).toEqual(before);
+		});
+	});
+
+	describe('Node', () => {
+		const day = (value: string) => new Date(`${value}T00:00:00Z`);
+		type Index = Record<string, { cve: string[]; vulnerable: string; patched?: string; severity: string }>;
+		type Schedule = Record<string, { end: string }>;
+		const vulnerabilityRows = () => prisma.node_core_vulnerabilities.findMany({ orderBy: { id: 'asc' } });
+		const releaseRows = () => prisma.node_release_schedule.findMany({ orderBy: { major: 'asc' } });
+		const tables = async () => ({ vulnerabilities: await vulnerabilityRows(), releases: await releaseRows() });
+		const vulnerability = (id: string, vulnerable = '20.x') => ({ id, cves: [`CVE-2026-${id}`], vulnerable, patched: '^20.1.0', severity: 'high' });
+
+		beforeEach(async () => {
+			await prisma.node_core_vulnerabilities.deleteMany();
+			await prisma.node_release_schedule.deleteMany();
+		});
+		afterAll(() => {
+			nodeIndexResponse = () => HttpResponse.json(nodeIndexFixture() as object);
+			nodeScheduleResponse = () => HttpResponse.json(nodeScheduleFixture() as object);
+		});
+
+		it('저장소: 두 테이블을 통째로 바꾼다 (T7)', async () => {
+			await nodeRuntime.replaceAll([vulnerability('1'), vulnerability('2')], [{ major: 'v18', end: day('2025-04-30') }, { major: 'v20', end: day('2026-04-30') }]);
+
+			await nodeRuntime.replaceAll([vulnerability('2', '22.x'), vulnerability('3')], [{ major: 'v20', end: day('2026-05-01') }, { major: 'v22', end: day('2027-04-30') }]);
+
+			expect(await vulnerabilityRows()).toEqual([vulnerability('2', '22.x'), vulnerability('3')]);
+			expect(await releaseRows()).toEqual([
+				{ major: 'v20', end_date: day('2026-05-01') },
+				{ major: 'v22', end_date: day('2027-04-30') },
+			]);
+			expect(await nodeRuntime.counts()).toEqual({ vulnerabilities: 2, releases: 2 });
+		});
+
+		it('저장소: 중간에 실패하면 두 테이블 모두 그대로다 (T8)', async () => {
+			await nodeRuntime.replaceAll([vulnerability('2'), vulnerability('3')], [{ major: 'v20', end: day('2026-04-30') }, { major: 'v22', end: day('2027-04-30') }]);
+			const before = await tables();
+
+			await expect(
+				nodeRuntime.replaceAll([vulnerability('4')], [{ major: 'v24', end: day('2028-04-30') }, { major: 'v24', end: day('2028-04-30') }]),
+			).rejects.toThrow();
+			expect(await tables()).toEqual(before);
+		});
+
+		it('갱신: 첫 적재, 교체, 받지 못함·JSON 아님·급감이면 그대로 (T11)', async () => {
+			const index = nodeIndexFixture() as Index;
+			const schedule = nodeScheduleFixture() as Schedule;
+			expect(await nodeUpdate()).toEqual({ vulnerabilities: Object.keys(index).length, releases: Object.keys(schedule).length, skipped: 0 });
+			const first = await tables();
+			expect(first.vulnerabilities).toEqual(
+				Object.entries(index)
+					.map(([id, v]) => ({ id, cves: v.cve, vulnerable: v.vulnerable, patched: v.patched ?? null, severity: v.severity }))
+					.sort((a, b) => a.id.localeCompare(b.id)),
+			);
+			expect(first.releases).toEqual(
+				Object.entries(schedule)
+					.map(([major, r]) => ({ major, end_date: day(r.end) }))
+					.sort((a, b) => a.major.localeCompare(b.major)),
+			);
+
+			const [dropped, ...keptIds] = Object.keys(index);
+			const changed = { ...Object.fromEntries(keptIds.map((id) => [id, index[id]])), '9999': { cve: ['CVE-2026-9999'], vulnerable: '24.x', patched: '^24.30.0', severity: 'low' } };
+			nodeIndexResponse = () => HttpResponse.json(changed);
+			await nodeUpdate();
+			const after = await tables();
+			expect(after.vulnerabilities.map((v) => v.id)).toEqual([...keptIds, '9999'].sort());
+			expect(after.vulnerabilities.some((v) => v.id === dropped)).toBe(false);
+
+			const half = Object.fromEntries(keptIds.slice(0, 3).map((id) => [id, index[id]]));
+			const failures: [() => Response, () => Response][] = [
+				[() => new HttpResponse(null, { status: 500 }), () => HttpResponse.json(schedule)],
+				[() => HttpResponse.json(changed), () => HttpResponse.html('<html></html>')],
+				[() => HttpResponse.json(half), () => HttpResponse.json(schedule)],
+			];
+			for (const [indexResponse, scheduleResponse] of failures) {
+				nodeIndexResponse = indexResponse;
+				nodeScheduleResponse = scheduleResponse;
+				await expect(nodeUpdate()).rejects.toThrow();
+				expect(await tables()).toEqual(after);
+			}
 		});
 	});
 });

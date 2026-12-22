@@ -70,4 +70,24 @@ describe('vulnwatch hook 입력과 대상 (T155)', () => {
 		});
 		expect(targetOf('file-changed', { cwd: CWD, prompt: '', session_id: '', file_path: null, event: 'change' })).toBeNull();
 	});
+
+	describe('Node.js 버전 파일과 기존 대상 (T38, T64)', () => {
+		const target = (file_path: string, event = 'change') => targetOf('file-changed', { cwd: CWD, prompt: '', session_id: '', file_path, event });
+
+		it('.nvmrc·.node-version의 change·add는 바뀐 파일 폴더의 runtime-file 대상, unlink와 다른 이름은 null', () => {
+			for (const name of ['.nvmrc', '.node-version'])
+				for (const event of ['change', 'add']) expect(target(`/p/${name}`, event)).toEqual({ kind: 'runtime-file', dir: '/p' });
+			expect(target('/p/sub/.nvmrc')).toEqual({ kind: 'runtime-file', dir: '/p/sub' });
+			expect(target('/p/.nvmrc', 'unlink')).toBeNull();
+			expect(target('/p/.node-version', 'unlink')).toBeNull();
+			expect(target('/p/.nvmrc.bak')).toBeNull();
+		});
+
+		it('기존 대상은 그대로', () => {
+			expect(target('/p/package.json')).toEqual({ kind: 'package-json', dir: '/p', file: '/p/package.json' });
+			expect(target('/p/pnpm-lock.yaml', 'add')).toEqual({ kind: 'lock', dir: '/p' });
+			expect(target('/p/package-lock.json', 'unlink')).toBeNull();
+			expect(target('/p/yarn.lock')).toBeNull();
+		});
+	});
 });

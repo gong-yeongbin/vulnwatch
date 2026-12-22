@@ -15,6 +15,7 @@ void run(process.argv.slice(2), {
 	now: Date.now,
 	stdin: readStdin,
 	home: homedir(),
+	nodeVersion: process.versions.node,
 	openUrl: (url, serverUrl) => {
 		const command = browserCommand(url, serverUrl, process.platform, process.env);
 		if (command) launch(command);

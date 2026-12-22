@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { targetOf } from '../src/hook/hook';
 
 const ROOT = join(__dirname, '..', '..', '..');
 const readJson = <T>(...parts: string[]) => JSON.parse(readFileSync(join(ROOT, ...parts), 'utf8')) as T;
@@ -25,11 +26,13 @@ describe('플러그인 매니페스트·hooks.json (T105)', () => {
 		}
 	});
 
-	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), FileChanged는 package.json과 읽을 수 있는 lock 2종', () => {
+	it('matcher: SessionStart는 startup·resume만, UserPromptSubmit은 없음(모든 프롬프트), FileChanged는 package.json·읽을 수 있는 lock 2종·Node.js 버전 파일 2종 (T38)', () => {
 		const matcher = (event: string) => hooks[event]![0]!.matcher;
 		expect(hooks.UserPromptSubmit![0]!.matcher).toBeUndefined();
 		expect(['startup', 'resume', 'clear', 'compact', 'fork'].filter((s) => matches(matcher('SessionStart'), s))).toEqual(['startup', 'resume']);
-		expect(matcher('FileChanged').split('|')).toEqual(['package.json', 'package-lock.json', 'pnpm-lock.yaml']);
+		expect(matcher('FileChanged').split('|')).toEqual(['package.json', 'package-lock.json', 'pnpm-lock.yaml', '.nvmrc', '.node-version']);
+		// matcher에 있는 이름마다 CLI도 대상으로 본다
+		for (const name of matcher('FileChanged').split('|')) expect(targetOf('file-changed', { cwd: '/p', prompt: '', session_id: '', file_path: `/p/${name}`, event: 'change' })).not.toBeNull();
 	});
 
 	it('apps/plugin/package.json은 build만 하는 private 워크스페이스다', () => {

@@ -1,4 +1,4 @@
-import { checkPackages, type Finding, REQUEST_TIMEOUT_MS } from '../api/client';
+import { checkPackages, type Finding, REQUEST_TIMEOUT_MS, type RuntimeRequest } from '../api/client';
 import type { Auth } from '../cli/scan';
 import type { PackageRef } from '../name';
 import type { Link } from '../auth/link';
@@ -13,21 +13,21 @@ export type HookCheck = { status: 'ok'; findings: Finding[] } | { status: 'skipp
 
 const SKIPPED: HookCheck = { status: 'skipped' };
 
-// 이름·버전만 서버로 보낸다. 토큰은 Session(만료 임박이면 미리 재발급, 401이면 재발급 후 한 번만 다시 보냄).
+// 이름·버전과 runtime(Node.js 버전)만 서버로 보낸다. 패키지가 0개면 runtime이 있을 때만 묻는다. 토큰은 Session(만료 임박이면 미리 재발급, 401이면 재발급 후 한 번만 다시 보냄).
 // 전체가 budgetMs를 넘으면 기다리지 않고 skipped. 요청마다 남은 시간만큼만 기다리게 해 늦은 요청도 곧 끊긴다
-export async function checkWithin(packages: PackageRef[], serverUrl: string, auth: Auth, budgetMs = HOOK_BUDGET_MS): Promise<HookCheck> {
-	if (packages.length === 0) return { status: 'ok', findings: [] };
+export async function checkWithin(packages: PackageRef[], serverUrl: string, auth: Auth, budgetMs = HOOK_BUDGET_MS, runtime?: RuntimeRequest): Promise<HookCheck> {
+	if (packages.length === 0 && !runtime) return { status: 'ok', findings: [] };
 	const deadline = Date.now() + budgetMs;
 	const remaining = () => Math.max(1, Math.min(REQUEST_TIMEOUT_MS, deadline - Date.now()));
 
 	const work = async (): Promise<HookCheck> => {
 		const token = await auth.accessToken();
 		if (token.kind !== 'ok') return token.kind === 'login' ? { status: 'login' } : SKIPPED;
-		let result = await checkPackages(packages, serverUrl, token.token, remaining());
+		let result = await checkPackages(packages, serverUrl, token.token, remaining(), runtime);
 		if (result.status === 'unauthorized') {
 			const renewed = await auth.refresh();
 			if (renewed.kind !== 'ok') return renewed.kind === 'login' ? { status: 'login' } : SKIPPED;
-			result = await checkPackages(packages, serverUrl, renewed.token, remaining());
+			result = await checkPackages(packages, serverUrl, renewed.token, remaining(), runtime);
 		}
 		if (result.status === 'unauthorized') return { status: 'login' };
 		return result.status === 'ok' ? { status: 'ok', findings: result.findings } : SKIPPED;
@@ -51,19 +51,21 @@ export type HookContext = {
 	deadline: number;
 	env: Record<string, string | undefined>;
 	home: string;
+	// 훅을 실행하는 Node.js 버전(process.versions.node)
+	nodeVersion: string;
 	now: () => number;
 	out: (line: string) => void;
 	openUrl: (url: string, serverUrl: string) => boolean;
 };
 
 // 검사하고, 결과가 없으면(건너뜀·로그인 필요) 그 안내 한 줄을 내고 null. 정상 응답이면 결과를 돌려준다(캐시는 호출한 쪽이 고친다)
-export async function checkOrNotify(packages: PackageRef[], ctx: HookContext): Promise<Finding[] | null> {
-	if (packages.length === 0) return [];
+export async function checkOrNotify(packages: PackageRef[], ctx: HookContext, runtime?: RuntimeRequest): Promise<Finding[] | null> {
+	if (packages.length === 0 && !runtime) return [];
 	if (ctx.server === null) {
 		ctx.out(skippedOutput());
 		return null;
 	}
-	const result = await checkWithin(packages, ctx.server.url, ctx.server.auth, Math.max(0, ctx.deadline - Date.now()));
+	const result = await checkWithin(packages, ctx.server.url, ctx.server.auth, Math.max(0, ctx.deadline - Date.now()), runtime);
 	if (result.status === 'ok') return result.findings;
 	// 로그인 전이면 로그인 요청을 만들어(이미 있으면 그대로) 링크를 안내한다
 	if (result.status === 'login') ctx.out(loginOutput(await ctx.server.link.start().catch(() => null)));

@@ -44,6 +44,34 @@ describe('vulnwatch database', () => {
 		expect((await columns('vulnerabilities')).map((c) => c.column_name)).toEqual(['id', 'summary', 'details', 'severity', 'malicious', 'published', 'modified', 'withdrawn']);
 	});
 
+	// Node.js 데이터는 별도 두 테이블이다. KEV·vulnerabilities와 FK 없이 피드 전체로 바꾼다
+	it('node_core_vulnerabilities·node_release_schedule은 정해진 열과 PK만 있고 FK가 없다', async () => {
+		const columns = (table: string) =>
+			prisma.$queryRaw<{ column_name: string; data_type: string; is_nullable: string }[]>`
+				SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = ${table} ORDER BY ordinal_position`;
+		const constraintTypes = async (table: string) =>
+			(
+				await prisma.$queryRaw<{ constraint_type: string }[]>`
+					SELECT constraint_type FROM information_schema.table_constraints WHERE table_name = ${table} ORDER BY constraint_type`
+			)
+				.map((c) => c.constraint_type)
+				.filter((t) => t !== 'CHECK');
+
+		expect(await columns('node_core_vulnerabilities')).toEqual([
+			{ column_name: 'id', data_type: 'text', is_nullable: 'NO' },
+			{ column_name: 'cves', data_type: 'ARRAY', is_nullable: 'YES' },
+			{ column_name: 'vulnerable', data_type: 'text', is_nullable: 'NO' },
+			{ column_name: 'patched', data_type: 'text', is_nullable: 'YES' },
+			{ column_name: 'severity', data_type: 'text', is_nullable: 'NO' },
+		]);
+		expect(await columns('node_release_schedule')).toEqual([
+			{ column_name: 'major', data_type: 'text', is_nullable: 'NO' },
+			{ column_name: 'end_date', data_type: 'date', is_nullable: 'NO' },
+		]);
+		expect(await constraintTypes('node_core_vulnerabilities')).toEqual(['PRIMARY KEY']);
+		expect(await constraintTypes('node_release_schedule')).toEqual(['PRIMARY KEY']);
+	});
+
 	it('Valkey는 1번 DB를 쓴다(개발 서버 0번과 겹치지 않음)', () => {
 		expect(new URL(process.env.REDIS_URL!).pathname).toBe('/1');
 	});

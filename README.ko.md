@@ -41,12 +41,13 @@ Claude Code 안에서 입력한다.
 
 할 일은 없다. 평소처럼 Claude Code를 쓰면 된다.
 
-- 세션을 열 때 프로젝트의 lock 파일 전체를 검사한다.
+- 세션을 열 때 프로젝트의 lock 파일 전체와, Claude Code를 실행하는 Node.js 버전·프로젝트가 지정한 Node.js 버전을 함께 검사한다.
 - `package.json`이나 lock 파일이 바뀌면 새로 들어온 패키지를 검사한다. Claude가 설치했든, `!` 명령이나 다른 터미널에서 직접 설치했든 같다.
+- `.nvmrc`·`.node-version`이 바뀌거나 `package.json`의 Node.js 버전(`volta.node`·`engines.node`)이 바뀌면 Node.js만 다시 검사한다.
 - 문제가 있으면 프롬프트를 입력할 때 경고가 나온다.
 
 ```
-⚠️  vulnwatch: 1 malicious, 4 vulnerable (❗ 1 known exploited)
+⚠️  vulnwatch: 1 malicious, 5 vulnerable (❗ 1 known exploited)
   🚨 [Malicious] flatmap-stream@0.0.1-security
       MAL-2025-20690 — remove this package
   ❗ [Vulnerable] jquery@3.4.1
@@ -55,13 +56,17 @@ Claude Code 안에서 입력한다.
       GHSA-gxr4-xjj5-5px2, MODERATE — fixed in 3.5.0
   🔸 [Vulnerable] lodash@4.17.20 · via express
       GHSA-35jh-r3h4-6jhm, HIGH — fixed in 4.17.21
+  🔸 [Node.js] node@18.20.0 (runtime)
+      CVE-2024-27983, HIGH — fixed in 18.20.1
+      node@18.20.0 — end-of-life, upgrade to a supported major
 ```
 
 - **[Malicious]**(빨강): 악성 패키지다. 바로 지우고 점검한다. 설치는 막지 않으므로 설치 스크립트가 이미 실행됐을 수 있다.
 - **[Vulnerable]**(노랑): 알려진 취약점이 있는 버전이다. 패키지@버전마다 머리줄 아래에 취약점을 한 줄씩(known exploited 먼저, 그다음 심각한 것부터) 보이고, `fixed in` 뒤의 버전 이상으로 올린다. 같은 패키지에 취약점이 여럿이면 그중 가장 높은 `fixed in` 버전이 필요하다.
 - **❗ known exploited**: 실제 공격에 쓰인 것이 확인된 취약점([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog))이다. 그 결과 줄만 빨강이고, 이런 취약점이 있는 패키지는 머리줄이 `🔸` 대신 `❗`이며 악성 다음, 다른 취약 패키지보다 먼저 나온다. 먼저 고친다. KEV에 없다고 공격받지 않는다는 뜻은 아니다.
+- **[Node.js]**(노랑): 알려진 취약점이 있는(`runtime-vulnerable`) 또는 지원이 끝난(`runtime-eol`) Node.js 버전이다. 괄호는 버전의 출처다. `runtime`은 Claude Code를 실행하는 Node.js, `.nvmrc`·`.node-version`·`volta`·`engines`는 프로젝트가 지정한 버전이다. known exploited Node.js 취약점은 다른 known exploited 취약과 같이 세고 같은 순서로 나온다. 지원 종료 줄은 맨 끝이고 첫 줄 개수에 세지 않는다.
 - `via`: 직접 설치하지 않은 패키지(간접 의존)는 그것을 끌고 오는 직접 의존의 이름을 보인다(둘까지, 나머지는 `+N`). 그 직접 의존을 올리면 고쳐지는 경우가 많다. 직접 의존이면 나오지 않는다.
-- 악성 경고와 known exploited 취약 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다, 그 밖의 취약 경고는 한 번만 나온다(`VULNWATCH_WARN_*`로 바꾼다. known exploited 취약은 설정과 상관없이 프롬프트마다).
+- 악성 경고와 known exploited 취약 경고는 패키지를 지우거나 고친 버전으로 올릴 때까지 프롬프트마다, 그 밖의 취약 경고(Node.js 포함)는 한 번만 나온다(`VULNWATCH_WARN_*`로 바꾼다. known exploited 취약은 설정과 상관없이 프롬프트마다). Node.js 지원 종료 경고는 설정과 상관없이 한 번만 나온다.
 
 지원하는 lock 파일: `package-lock.json`, `pnpm-lock.yaml`.
 Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그 폴더에서 Claude Code를 연다.
@@ -91,18 +96,20 @@ Claude Code를 연 폴더의 파일만 본다. 모노레포의 하위 앱은 그
 
 ## 보내는 정보
 
-서버로는 **패키지 이름과 버전만** 보낸다. 소스 코드, 파일 경로, 프로젝트 이름은 보내지 않는다.
+서버로는 **패키지 이름과 버전**, **Claude Code를 실행하는 Node.js 버전**, **프로젝트가 지정한 Node.js 버전**(과 그 값을 읽은 파일)을 보낸다. 프로젝트 버전은 프로젝트 폴더의 `.nvmrc` → `.node-version` → `package.json` `volta.node` → `engines.node` 중 처음 있는 것에서 읽고, 그 값을 버전으로 읽을 수 없으면 보내지 않는다. 소스 코드, 파일 경로, 프로젝트 이름은 보내지 않는다.
 서버가 응답하지 않거나 로그인하지 않았으면 검사를 건너뛰고, 작업은 그대로 진행된다.
 
 ## 데이터 출처
 
-[OSV](https://osv.dev)의 npm 데이터와 [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) 목록([피드](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json))을 쓴다. 취약점 ID나 별칭(CVE)이 KEV에 있으면 known exploited로 표시한다.
+[OSV](https://osv.dev)의 npm 데이터, [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) 목록([피드](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json)), [Node.js Security Working Group](https://github.com/nodejs/security-wg)의 Node.js 코어 취약점과 [nodejs/Release](https://github.com/nodejs/Release)의 지원 종료일을 쓴다. 취약점 ID나 별칭(CVE)이 KEV에 있으면 known exploited로 표시한다.
 
 | ID | 출처 | 라이선스 |
 |---|---|---|
 | `GHSA-…` | [GitHub Advisory Database](https://github.com/github/advisory-database) | [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `MAL-…` | [OpenSSF Malicious Packages](https://github.com/ossf/malicious-packages) | [Apache-2.0](https://github.com/ossf/malicious-packages/blob/main/LICENSE) |
 | known exploited | [CISA Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | [CC0 1.0](https://www.cisa.gov/sites/default/files/licenses/kev/license.txt) |
+| Node.js `CVE-…`·`NSWG-COR-…` | [nodejs/security-wg](https://github.com/nodejs/security-wg) (`vuln/core`) | [MIT](https://github.com/nodejs/security-wg/blob/main/LICENSE.md) |
+| Node.js 지원 종료 | [nodejs/Release](https://github.com/nodejs/Release) (`schedule.json`) | 라이선스 파일 없음(사실 정보인 릴리스 일정) |
 
 ## 라이선스
 

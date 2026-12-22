@@ -192,6 +192,7 @@ describe('재발급 파일 잠금 (T167)', () => {
 				stdin: () => Promise.resolve(''),
 				home,
 				openUrl: () => false,
+				nodeVersion: '24.1.0',
 			};
 
 			const started = Date.now();

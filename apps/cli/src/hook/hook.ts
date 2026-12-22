@@ -1,7 +1,7 @@
 import { basename, dirname, isAbsolute } from 'node:path';
 import { safeJsonParse } from '../io/safe-read';
 import type { HookContext } from './check';
-import { lockChanged, packageJsonChanged } from './file-changed';
+import { lockChanged, packageJsonChanged, runtimeFileChanged } from './file-changed';
 import { sessionStart, userPromptSubmit } from './session-start';
 
 export const HOOK_EVENTS = ['session-start', 'user-prompt-submit', 'file-changed'] as const;
@@ -17,10 +17,12 @@ export type HookTarget =
 	| { kind: 'session-start'; dir: string }
 	| { kind: 'prompt'; dir: string; prompt: string; sessionId: string }
 	| { kind: 'package-json'; dir: string; file: string }
-	| { kind: 'lock'; dir: string };
+	| { kind: 'lock'; dir: string }
+	| { kind: 'runtime-file'; dir: string };
 
-// FileChanged가 감시하는 lock(hooks.json matcher와 같게 유지)
+// FileChanged가 감시하는 lock과 Node.js 버전 파일(hooks.json matcher와 같게 유지)
 const LOCK_NAMES = new Set(['package-lock.json', 'pnpm-lock.yaml']);
+const RUNTIME_FILES = new Set(['.nvmrc', '.node-version']);
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -60,6 +62,7 @@ export function targetOf(event: HookEvent, input: HookInput): HookTarget | null 
 	const file = input.file_path;
 	if (file === null || !isAbsolute(file) || (input.event !== 'change' && input.event !== 'add')) return null;
 	if (basename(file) === 'package.json') return { kind: 'package-json', dir: dirname(file), file };
+	if (RUNTIME_FILES.has(basename(file))) return { kind: 'runtime-file', dir: dirname(file) };
 	return LOCK_NAMES.has(basename(file)) ? { kind: 'lock', dir: dirname(file) } : null;
 }
 
@@ -68,5 +71,6 @@ export async function handleTarget(target: HookTarget, ctx: HookContext): Promis
 	if (target.kind === 'session-start') await sessionStart(target.dir, ctx);
 	else if (target.kind === 'prompt') await userPromptSubmit(target.dir, target.prompt, target.sessionId, ctx);
 	else if (target.kind === 'package-json') await packageJsonChanged(target.dir, target.file, ctx);
+	else if (target.kind === 'runtime-file') await runtimeFileChanged(target.dir, ctx);
 	else await lockChanged(target.dir, ctx);
 }

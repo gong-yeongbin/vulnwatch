@@ -49,4 +49,24 @@ describe('sortFindings', () => {
 		expect(sortFindings(input).map((x) => x.id)).toEqual(['mal', 'ke-high-a', 'ke-high', 'ke-low', 'critical', 'none']);
 		expect(input[0]?.id).toBe('none');
 	});
+
+	it('런타임 결과도 같은 묶음에 섞이고 EOL은 맨 끝이다. source는 순서에 영향이 없다 (T15)', () => {
+		const rt = (id: string, over: Partial<Finding>) => f(id, { package: 'node', verdict: 'runtime-vulnerable', source: 'runtime', ...over });
+		const input = [
+			f('rt-eol', { package: 'node', verdict: 'runtime-eol', source: 'runtime' }),
+			f('npm-low', { severity: 'LOW' }),
+			rt('rt-null', {}),
+			f('pj-eol', { package: 'node', verdict: 'runtime-eol', source: '.nvmrc' }),
+			f('npm-high', { severity: 'HIGH' }),
+			rt('rt-critical', { severity: 'CRITICAL' }),
+			f('npm-ke-high', { severity: 'HIGH', known_exploited: true }),
+			rt('rt-ke-low', { severity: 'LOW', known_exploited: true }),
+			f('mal', { verdict: 'malicious' }),
+		];
+
+		const ids = sortFindings(input).map((x) => x.id);
+		expect(ids.slice(0, 7)).toEqual(['mal', 'npm-ke-high', 'rt-ke-low', 'rt-critical', 'npm-high', 'npm-low', 'rt-null']);
+		expect(ids.slice(7).sort()).toEqual(['pj-eol', 'rt-eol']);
+		expect(input[0]?.id).toBe('rt-eol');
+	});
 });

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { DEVICE_CODE, HOOK_LOGIN, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HARNESS_NODE, HOOK_LOGIN, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 import { findingsMessage } from './output';
@@ -257,7 +257,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			await writeLock({ low: '1.0.0', ke: '1.0.0', mal: '1.0.0', crit: '1.0.0' });
 			const findings = [result('low', 'vulnerable', 'LOW', false), result('ke', 'vulnerable', 'MODERATE', true), result('mal', 'malicious', null, false), result('crit', 'vulnerable', 'CRITICAL', false)];
 			const path = await cachePath(project, { XDG_CACHE_HOME: cache }, join(root, 'home'));
-			await saveCache(path, { checked: new Set(['low@1.0.0', 'ke@1.0.0', 'mal@1.0.0', 'crit@1.0.0']), findings: findings as never, shown: new Set(), scannedAt: NOW });
+			await saveCache(path, { checked: new Set(['low@1.0.0', 'ke@1.0.0', 'mal@1.0.0', 'crit@1.0.0']), findings: findings as never, shown: new Set(), scannedAt: NOW, runtime: { node: HARNESS_NODE, project: null } });
 
 			expect(await lines()).toEqual([['malicious mal@1.0.0 ID-mal', 'vulnerable ke@1.0.0 ID-ke MODERATE known_exploited', 'vulnerable crit@1.0.0 ID-crit CRITICAL', 'vulnerable low@1.0.0 ID-low LOW'].join('\n')]);
 			const stop = (await promptWith({}, '/vulnwatch:scan')).json[0]!.stopReason!;

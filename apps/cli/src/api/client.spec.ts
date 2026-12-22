@@ -111,6 +111,33 @@ describe('checkPackages', () => {
 		expect(await checkPackages([], SERVER, TOKEN)).toEqual({ status: 'ok', findings: [] });
 		expect(bodies).toEqual([]);
 	});
+
+	it('runtime은 첫 요청에만, project가 없으면 project 키도 없고, runtime이 없으면 본문 키는 packages뿐 (T29)', async () => {
+		const many = Array.from({ length: 401 }, (_, i) => ({ name: `p${i}`, version: '1.0.0' }));
+		const runtime = { node: '24.1.0', project: { version: '18', source: '.nvmrc' as const } };
+		await checkPackages(many, SERVER, TOKEN, undefined, runtime);
+		expect(bodies).toHaveLength(3);
+		expect((bodies[0] as { runtime: unknown }).runtime).toEqual({ node: '24.1.0', project: { version: '18', source: '.nvmrc' } });
+		expect(bodies.slice(1).map((b) => Object.keys(b as object))).toEqual([['packages'], ['packages']]);
+
+		bodies.length = 0;
+		await checkPackages([{ name: 'a' }], SERVER, TOKEN, undefined, { node: '24.1.0' });
+		expect(bodies).toEqual([{ packages: [{ name: 'a' }], runtime: { node: '24.1.0' } }]);
+
+		bodies.length = 0;
+		await checkPackages([{ name: 'a' }], SERVER, TOKEN);
+		expect(bodies.map((b) => Object.keys(b as object))).toEqual([['packages']]);
+	});
+
+	it('runtime이 있으면 패키지 0개여도 요청 한 번, 500이면 skipped (T30)', async () => {
+		const eol = { verdict: 'runtime-eol', package: 'node', version: '24.1.0', id: null, severity: null, fixed: null, known_exploited: false, source: 'runtime' };
+		respond = () => HttpResponse.json({ results: [eol] });
+		expect(await checkPackages([], SERVER, TOKEN, undefined, { node: '24.1.0' })).toEqual({ status: 'ok', findings: [eol] });
+		expect(bodies).toEqual([{ packages: [], runtime: { node: '24.1.0' } }]);
+
+		respond = () => new HttpResponse(null, { status: 500 });
+		expect(await checkPackages([], SERVER, TOKEN, undefined, { node: '24.1.0' })).toMatchObject({ status: 'skipped' });
+	});
 });
 
 describe('resolveServerUrl', () => {
@@ -145,5 +172,65 @@ describe('toFindings known_exploited (T22, T39)', () => {
 	it('true만 true, false·없음·문자열·숫자·null은 false이고 형식 오류가 아니다', () => {
 		expect(toFindings({ results: [{ ...item, known_exploited: true }] })).toEqual([{ ...item, known_exploited: true }]);
 		for (const known_exploited of [false, undefined, 'true', 1, null]) expect(toFindings({ results: [{ ...item, known_exploited }] })).toEqual([{ ...item, known_exploited: false }]);
+	});
+});
+
+describe('toFindings 런타임 결과 (T27)', () => {
+	const npm = { verdict: 'vulnerable', package: 'lodash', version: '4.17.20', id: 'GHSA-1', severity: 'HIGH', fixed: '4.17.21', known_exploited: false };
+	const runtimeVulnerable = { verdict: 'runtime-vulnerable', package: 'node', version: '24.1.0', id: 'CVE-2099-7001', severity: 'HIGH', fixed: '24.22.1', known_exploited: true, source: 'runtime' };
+	const runtimeEol = { verdict: 'runtime-eol', package: 'node', version: '18', id: null, severity: null, fixed: null, known_exploited: false, source: '.nvmrc' };
+
+	it('두 새 verdict는 source와 함께 읽고, npm 결과에는 source 키가 없다', () => {
+		const findings = toFindings({ results: [runtimeVulnerable, runtimeEol, npm] });
+
+		expect(findings).toEqual([runtimeVulnerable, runtimeEol, npm]);
+		expect(Object.keys(findings![2]!)).not.toContain('source');
+	});
+
+	it.each([
+		['모르는 verdict', { ...runtimeEol, verdict: 'runtime-other' }],
+		['source 없는 런타임', { ...runtimeEol, source: undefined }],
+		['정해지지 않은 source', { ...runtimeVulnerable, source: 'nvm' }],
+	])('%s가 하나라도 있으면 null', (_, bad) => {
+		expect(toFindings({ results: [npm, bad] })).toBeNull();
+	});
+
+	it('source가 붙은 npm 결과는 읽고 source는 버린다', () => {
+		expect(toFindings({ results: [{ ...npm, source: '.nvmrc' }] })).toEqual([npm]);
+	});
+
+	it('서버 응답으로 받으면 그대로, 형식이 틀리면 건너뜀', async () => {
+		const server = setupServer(http.post(`${SERVER}/api/check`, () => HttpResponse.json({ results: [runtimeVulnerable, npm] })));
+		server.listen({ onUnhandledRequest: 'error' });
+		try {
+			expect(await checkPackages([{ name: 'lodash', version: '4.17.20' }], SERVER, TOKEN)).toEqual({ status: 'ok', findings: [runtimeVulnerable, npm] });
+			server.use(http.post(`${SERVER}/api/check`, () => HttpResponse.json({ results: [{ ...runtimeVulnerable, source: 'nvm' }] })));
+			expect(await checkPackages([{ name: 'lodash', version: '4.17.20' }], SERVER, TOKEN)).toEqual({ status: 'skipped', reason: 'unexpected response from the server' });
+		} finally {
+			server.close();
+		}
+	});
+});
+
+describe('옛 서버와의 호환 (T58)', () => {
+	it('runtime을 모르는 옛 서버가 400을 내면 건너뛴다(배포 순서 위험)', async () => {
+		const server = setupServer(
+			http.post(`${SERVER}/api/check`, async ({ request }) => {
+				const body = (await request.json()) as Record<string, unknown>;
+				return 'runtime' in body
+					? HttpResponse.json({ code: 'validation_failed', message: 'property runtime should not exist' }, { status: 400 })
+					: HttpResponse.json({ results: [] });
+			}),
+		);
+		server.listen({ onUnhandledRequest: 'error' });
+		try {
+			expect(await checkPackages([{ name: 'lodash', version: '4.17.20' }], SERVER, TOKEN, undefined, { node: '24.1.0' })).toEqual({
+				status: 'skipped',
+				reason: 'server responded 400',
+			});
+			expect(await checkPackages([{ name: 'lodash', version: '4.17.20' }], SERVER, TOKEN)).toEqual({ status: 'ok', findings: [] });
+		} finally {
+			server.close();
+		}
 	});
 });

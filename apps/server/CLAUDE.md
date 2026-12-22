@@ -51,7 +51,7 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 
 - **fail-open.** 서버·네트워크 오류, 시간 초과, 인증 실패 때 훅은 차단하지 않고 통과시킨다. 서버가 응답을 못 해도
   사용자의 설치·편집을 막지 않는다. 판정은 서버가 정상 응답했을 때만 낸다.
-- **훅 출력 필드 제한.** 훅이 Claude에 넘기는 내용은 취약점 ID·심각도·known_exploited·패키지·버전·수정 버전·판정만이다.
+- **훅 출력 필드 제한.** 훅이 Claude에 넘기는 내용은 취약점 ID·심각도·known_exploited·패키지·버전·수정 버전·판정·source(런타임 결과의 Node.js 버전 출처)만이다.
   OSV 설명문 같은 외부 텍스트는 넣지 않는다(프롬프트 인젝션 경로가 된다).
 - **Valkey 키는 모두 `vulnwatch:` 접두사.** 운영에서 다른 서비스와 같은 Valkey를 쓸 수 있어서다. 접두사 없는 키를 만들지 않고,
   `FLUSHDB`·`FLUSHALL`을 쓰지 않는다. 지울 때는 `vulnwatch:` 접두사로 SCAN해 지운다.
@@ -90,10 +90,12 @@ JS 의존성 보안 검사 서버. Claude Code 플러그인(훅)의 `vulnwatch` 
 - 스크립트: `pnpm --filter vulnwatch-server run migrate`(마이그레이션 파일만 생성), `deploy`, `generate`. 루트 `pnpm db:deploy`·`db:generate`가 같은 것을 부른다.
 - OSV 전체 적재는 서버가 하지 않는다. 처음 한 번 `pnpm --filter vulnwatch-server build && pnpm --filter vulnwatch-server import-osv`.
   그 뒤 서버가 매일 04:00(Asia/Seoul)에 OSV 변경분을 받고, 같은 락 안에서 이어 CISA KEV 피드 전체를 받아 `known_exploited_cves`에 추가·삭제만 반영한다(Valkey 락 `vulnwatch:lock:collect`, 단계마다 따로 실패, 기존의 90% 미만이거나 비었으면 거부).
+  이어서 Node.js 단계가 nodejs/security-wg `vuln/core/index.json`과 nodejs/Release `schedule.json`을 받아 `node_core_vulnerabilities`·`node_release_schedule`을
+  한 트랜잭션으로 전체 교체한다(형식이 틀린 항목만 건너뛰고, 남은 항목이 비었거나 기존의 90% 미만이면 두 테이블 모두 그대로).
   `known_exploited_cves`는 `aliases.alias`로 잇고 FK가 없다(npm 밖 CVE가 대부분이고, OSV 레코드를 다시 넣어도 표시가 남게).
-- EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → known_exploited 취약 → 나머지 취약이고, 각각 GHSA 심각도 순(`check/domain/finding.ts`).
-  `known_exploited`는 취약점 id나 별칭이 CISA KEV에 있으면 true, 악성은 항상 false다.
-- npm registry는 조회하지 않는다(2026-12-11 결정). 검사는 OSV·CISA KEV 데이터(DB)만 본다. 판정은 악성·취약 둘이고,
+- EPSS 점수는 쓰지 않는다(2026-12-11 결정). 검사 결과 순서는 악성 → known_exploited 취약 → 나머지 취약 → Node.js 지원 종료(EOL)이고, 각각 GHSA 심각도 순(`check/domain/finding.ts`). Node.js 런타임 취약은 npm 취약과 같은 묶음에 섞인다.
+  `known_exploited`는 취약점 id나 별칭(Node.js는 CVE 중 하나)이 CISA KEV에 있으면 true, 악성·EOL은 항상 false다.
+- npm registry는 조회하지 않는다(2026-12-11 결정). 검사는 OSV·CISA KEV·Node.js 보안 데이터(DB)만 본다. 판정은 악성·취약과, 요청의 `runtime`(Node.js 버전)에 대한 런타임 취약(`runtime-vulnerable`)·런타임 EOL(`runtime-eol`, 결과에 `source`)이고,
   "존재하지 않음"·"의심"(registry·다운로드 API)은 뺐다. registry 조회가 검사 시간 대부분을 차지했고(lock 전체 수 초~십수 초, 다운로드 API 429), 부가 판정이라서다.
 - 악성 신고(MAL-)도 OSV의 범위·버전 목록을 그대로 적재한다(2026-12-11 결정). 특정 버전만 감염된 정상 패키지(chalk·debug 등 2025-09 공급망 공격)를
   전체 악성으로 보면 정상 버전 설치까지 막기 때문이다. 범위·버전이 하나도 없는 신고만 패키지 전체로 본다(`collect/domain/osv-record.ts`).
