@@ -14,7 +14,7 @@ Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ �
 
 | 구성 | 역할 |
 |---|---|
-| `apps/plugin` | 훅·슬래시 명령 정의. 코드는 없고 `bin/vulnwatch.js`(CLI 번들 복사본, git에 커밋)를 부른다. |
+| `apps/plugin` | 훅·슬래시 명령·스킬 정의. 코드는 없고 `bin/vulnwatch.js`(CLI 번들 복사본, git에 커밋)를 부른다. 명령은 훅이 처리하고, 스킬 `/vulnwatch:fix`는 훅이 아니라 Claude가 절차를 따라 취약한 패키지를 올린다. |
 | `apps/cli` | 서버의 클라이언트. lock을 읽어 패키지 이름·버전과 Node.js 버전(실행 중·프로젝트 지정)을 서버에 보내고, 결과를 훅 출력으로 바꾼다. |
 | `apps/server` | 검사 서버이자 OAuth 인가 서버. OSV·CISA KEV·Node.js 보안 데이터(security-wg 코어 취약점·Release 일정)를 DB에 두고 판정한다. |
 
@@ -26,7 +26,7 @@ Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ �
 4. CLI가 결과를 프로젝트별 캐시(`findings`)에 쓰고, 훅 출력(Claude용 `additionalContext`, 사용자용 `systemMessage`)으로 낸다.
 5. `via`(간접 의존이 어느 직접 의존을 거쳐 들어왔는지)는 CLI가 lock 그래프에서 계산한다. 서버는 모른다.
 
-검사 시점은 네 곳이다. 세션 시작 때 전체(Node.js 포함), lock이 바뀔 때 바뀐 항목만, `.nvmrc`·`.node-version`(또는 `package.json`의 Node.js 버전)이 바뀔 때 Node.js만, `/vulnwatch:scan`을 입력했을 때 전체.
+검사 시점은 다섯 곳이다. 세션 시작 때 전체(Node.js 포함), lock이 바뀔 때 바뀐 항목만, `.nvmrc`·`.node-version`(또는 `package.json`의 Node.js 버전)이 바뀔 때 Node.js만, `/vulnwatch:scan`을 입력했을 때 전체, `/vulnwatch:fix`가 고치기 전과 고친 뒤에 전체(Claude가 CLI `scan`을 부르며 캐시를 쓰지 않는다).
 세션 시작·`/vulnwatch:scan`은 캐시에 남긴 Node.js 버전·프로젝트 값이 지금과 다르면 최근에 검사했어도 다시 검사한다.
 경고는 검사 시점이 아니라 프롬프트마다 캐시에서 낸다. 그래서 서버 호출 없이 지속적으로 보인다.
 

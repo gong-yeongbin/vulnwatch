@@ -18,3 +18,6 @@ overrides:
   # @nestjs/cli 12.0.15가 minimatch를 11.0.9로 고정해 둔다(GHSA-3924-r96c-gp9w, 11.0.10에서 수정). 같은 11.x 패치 안에서 올린다.
   # @nestjs/cli가 minimatch를 올리면 지운다
   minimatch@11.0.9: 11.0.10
+  # prisma 7.10.1이 mysql2를 3.24.4로 고정해 둔다(GHSA-f763-mv98-7rv9, 3.25.0에서 수정). 같은 3.x 안에서 올린다.
+  # prisma가 mysql2를 올리면 지운다
+  mysql2@3.24.4: 3.25.0

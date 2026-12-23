@@ -91,8 +91,11 @@ Even with `once`, you are warned again if you remove a package and install it ag
 | Command | What it does |
 |---|---|
 | `/vulnwatch:scan` | Scans the lock file in the current folder right away and shows all results |
+| `/vulnwatch:fix [package...]` | Claude upgrades the vulnerable packages (all of them, or only the ones you name) within the same major version, then rescans, builds and tests. It never commits |
 | `/vulnwatch:status` | Shows the server URL, the logged-in account and the token expiry time |
 | `/vulnwatch:login` | Gets a new login link and opens it in your browser |
+
+`/vulnwatch:fix` is a skill that Claude carries out. The plugin's hook handles the other commands without Claude.
 
 ## What is sent
 

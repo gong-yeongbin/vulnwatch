@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LOGIN_REQUIRED_MESSAGE, SKIPPED_MESSAGE } from '../src/cli/scan';
 import { targetOf } from '../src/hook/hook';
 
 const ROOT = join(__dirname, '..', '..', '..');
@@ -52,6 +53,30 @@ describe('플러그인 명령 (/vulnwatch:login·/vulnwatch:status·/vulnwatch:s
 		expect(text).toMatch(/^---\ndescription: .+\ndisable-model-invocation: true\n---\n/);
 		expect(text).toContain(`/vulnwatch:${name}`);
 		expect(text).not.toContain('!`');
+	});
+});
+
+describe('플러그인 스킬 (/vulnwatch:fix)', () => {
+	// 훅이 처리하지 않고 Claude가 본문의 절차를 따른다. 절차 자체는 자동으로 볼 수 없어 형식과 CLI와 맞물린 글자만 본다
+	const text = readFileSync(join(ROOT, 'apps', 'plugin', 'skills', 'fix', 'SKILL.md'), 'utf8');
+	const [, head, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text)!;
+	const SCAN = 'node "${CLAUDE_PLUGIN_ROOT}/bin/vulnwatch.js" scan';
+
+	it('사용자가 입력할 때만 실행된다', () => {
+		expect(head).toMatch(/^description: \S.*$/m);
+		expect(head).toMatch(/^disable-model-invocation: true$/m);
+	});
+
+	it('번들 CLI의 scan을 부르고 인자를 받는다. 승인 없이 허용하는 명령은 그 scan뿐이다', () => {
+		expect(body).toContain(`\n${SCAN}\n`);
+		expect(body).toContain('$ARGUMENTS');
+		expect(/^allowed-tools: (.+)$/m.exec(head!)![1]).toBe(`Bash(${SCAN})`);
+	});
+
+	it('중단 조건으로 적은 문구가 CLI가 내는 문구와 같다', () => {
+		expect(SKIPPED_MESSAGE).toBe('Scan skipped');
+		expect(LOGIN_REQUIRED_MESSAGE).toContain('Login required');
+		for (const phrase of ['Scan skipped', 'Login required', 'No lock file found']) expect(body).toContain(`\`${phrase}\``);
 	});
 });
 

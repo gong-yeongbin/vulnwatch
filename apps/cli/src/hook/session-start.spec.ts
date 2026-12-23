@@ -364,4 +364,34 @@ describe('SessionStart 훅 (T100, T156)', () => {
 			expect(await readCacheFile(cache)).toBeNull();
 		});
 	});
+
+	describe('/vulnwatch:fix (Claude가 스킬로 처리한다. 훅은 멈추지 않는다)', () => {
+		const fix = (prompt: string, store?: MemoryStore) => runHookCommand('user-prompt-submit', { cwd: project, prompt, session_id: 's1' }, { home: join(root, 'home'), cache, store });
+
+		it.each(['/vulnwatch:fix', '/vulnwatch:fix lodash'])('%s: 로그인한 상태면 일반 프롬프트처럼 지나간다(캐시가 있으면 경고만, 서버 호출 없음)', async (prompt) => {
+			const empty = await fix(prompt);
+			expect(empty.code).toBe(0);
+			expect(empty.json).toEqual([]);
+			expect(sent).toEqual([]);
+
+			await start();
+			sent.length = 0;
+			const { code, json } = await fix(prompt);
+			expect(code).toBe(0);
+			expect(json).toEqual([
+				{
+					systemMessage: findingsMessage([vuln('GHSA-35jh-r3h4-6jhm') as never]),
+					hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: LINE_1 },
+				},
+			]);
+			expect(sent).toEqual([]);
+		});
+
+		it('로그인 전이면 세션의 첫 입력만 막고 링크를 보인다. 그다음은 지나간다', async () => {
+			server.use(http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ error: 'authorization_pending' }, { status: 400 })));
+			const store = new MemoryStore();
+			expect((await fix('/vulnwatch:fix', store)).json).toEqual([{ decision: 'block', reason: HOOK_LOGIN }]);
+			expect((await fix('/vulnwatch:fix', store)).json).toEqual([]);
+		});
+	});
 });
