@@ -1,5 +1,5 @@
 {
 	"name": "vulnwatch",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "JS dependency security check: on session start and package.json or lock file changes, sends package names and versions plus the running and project-specified Node.js versions to the vulnwatch server and warns about malicious or vulnerable packages and vulnerable or end-of-life Node.js (it never blocks installs). After installing, log in with /vulnwatch:login."
 }

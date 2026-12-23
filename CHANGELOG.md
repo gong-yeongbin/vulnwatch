@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.4.0...v0.5.0) (2026-12-23)
+
+
+### Features
+
+* /vulnwatch:fix 스킬 추가로 취약 패키지 업그레이드 지원 ([f83f634](https://github.com/gong-yeongbin/vulnwatch/commit/f83f634447d28c63d73c3228d6c1cbdaf2ef4ce9))
+
+
+### Bug Fixes
+
+* Node.js 수집 결과를 운영 로그에 남기도록 수정 ([382f94a](https://github.com/gong-yeongbin/vulnwatch/commit/382f94a3a0aaac7415291c7ec5dc2d5a00c0b0d6))
+* 이미 패치된 Node.js 버전을 취약으로 판정하던 오탐 수정 ([8d92495](https://github.com/gong-yeongbin/vulnwatch/commit/8d924950292867c8b9873c5b451d9d12e9292f07))
+
 ## [0.4.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.3.1...v0.4.0) (2026-12-22)
 
 
