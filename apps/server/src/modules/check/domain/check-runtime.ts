@@ -52,11 +52,11 @@ function fixedFor(patched: string | null, major: string): string | null {
 	return null;
 }
 
-// 정확한 버전이 vulnerable 범위에 드는 항목마다 runtime-vulnerable 한 건. id는 첫 CVE, 없으면 NSWG-COR-<번호>
+// 정확한 버전이 vulnerable 범위에 들고 patched 범위에는 들지 않는 항목마다 runtime-vulnerable 한 건(피드의 vulnerable은 24.x처럼 메이저 전체다). id는 첫 CVE, 없으면 NSWG-COR-<번호>
 export function checkRuntimeVulnerabilities(target: RuntimeTarget, advisories: RuntimeAdvisory[]): Finding[] {
 	if (!target.exact) return [];
 	return advisories
-		.filter((a) => satisfies(target.version, a.vulnerable))
+		.filter((a) => satisfies(target.version, a.vulnerable) && !(a.patched && satisfies(target.version, a.patched)))
 		.map((a) => ({
 			verdict: 'runtime-vulnerable' as const,
 			package: 'node',

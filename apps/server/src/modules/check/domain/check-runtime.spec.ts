@@ -60,6 +60,17 @@ describe('checkRuntimeVulnerabilities (T18, T19)', () => {
 		expect(checkRuntimeVulnerabilities({ version: '24', exact: false, source: '.nvmrc' }, [a, b])).toEqual([]);
 	});
 
+	// 피드는 vulnerable을 메이저 전체(24.x)로 적고 수정된 버전은 patched에 따로 둔다
+	it.each([
+		['24.22.0', 1],
+		['24.22.1', 0],
+		['24.23.0', 0],
+		['22.23.3', 1],
+		['22.23.4', 0],
+	])('patched 범위에 드는 버전은 취약이 아니다: %s → %i건', (version, count) => {
+		expect(checkRuntimeVulnerabilities({ ...runtime, version }, [a])).toHaveLength(count);
+	});
+
 	it('CVE가 없으면 id는 NSWG-COR-<번호>', () => {
 		const [finding] = checkRuntimeVulnerabilities(runtime, [{ id: '150', cves: [], vulnerable: '24.x', patched: null, severity: 'low', known_exploited: false }]);
 		expect(finding).toMatchObject({ id: 'NSWG-COR-150', known_exploited: false, fixed: null });
