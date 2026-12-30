@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { fixturePath, PROJECTS } from '../../test/fixtures';
-import { type HookJson, lockText, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { type HookJson, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { formatFinding } from '../cli/output';
 import { findingsMessage } from './output';
 import { cachePath, loadCache, saveCache } from '../cache';
@@ -72,7 +72,8 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		const expected = [{ systemMessage: findingsMessage([LODASH as never]), hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: LINE } }];
 		expect((await prompt()).json).toEqual(expected);
 		expect((await prompt()).json).toEqual(expected);
-		expect(sent).toHaveLength(1);
+		// FileChanged 한 번, 전체 검사 기록이 없어 첫 프롬프트의 자동 재검사 한 번
+		expect(sent).toHaveLength(2);
 
 		// 다시 검사해도 같은 결과가 겹치지 않고, 다른 폴더의 프롬프트에는 보이지 않는다
 		await setChecked(project, []);
@@ -96,7 +97,8 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		expect(new Set((await readCacheFile(cache))?.checked)).toEqual(new Set(['a@1.0.0', 'a@^1.0.0']));
 		expect((await prompt()).out).toEqual([]);
 
-		// 다시 설치: 다시 보내고 다시 보인다
+		// 다시 설치: 다시 보내고 다시 보인다(위 프롬프트의 자동 재검사 요청은 세지 않는다)
+		sent.length = 0;
 		await writeFile(lock, lockText({ a: '1.0.0', lodash: '4.17.20' }));
 		await changed(lock);
 		expect(sentRefs()).toEqual(['lodash@4.17.20']);
@@ -108,7 +110,7 @@ describe('FileChanged 훅 (T103, T104)', () => {
 		const lock = join(project, 'package-lock.json');
 		const evil = { verdict: 'malicious' as const, package: 'evil', version: '1.0.0', id: 'MAL-1', severity: null, fixed: null, known_exploited: false };
 		await writeFile(lock, lockText({ lodash: '4.17.20', evil: '1.0.0' }));
-		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set(), scannedAt: 0 });
+		await saveCache(path, { checked: new Set(['lodash@4.17.20', 'evil@1.0.0']), findings: [LODASH as never, evil], shown: new Set(), scannedAt: NOW });
 		const MAL = 'malicious evil@1.0.0 MAL-1';
 
 		// 기본(악성 always, 취약 once): 첫 프롬프트는 둘 다, 다음부터 악성만

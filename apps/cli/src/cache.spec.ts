@@ -50,7 +50,7 @@ describe('로컬 캐시 (T154)', () => {
 		expect((await readdir(join(home, '.cache', 'vulnwatch'))).filter((f) => f.endsWith('.tmp'))).toEqual([]);
 	});
 
-	it.each(['{', '[]', '{"__proto__":{}}', '{"checked":[1],"reported":[]}', '{"checked":[],"findings":["x"]}', '{"checked":[],"shown":[1]}', '{"checked":[],"scannedAt":"x"}', '{"checked":[],"findings":[{"verdict":"bad","package":"a"}]}', 'null'])('깨진 캐시 %s는 없는 것으로 읽는다', async (text) => {
+	it.each(['{', '[]', '{"__proto__":{}}', '{"checked":[1],"reported":[]}', '{"checked":[],"findings":["x"]}', '{"checked":[],"shown":[1]}', '{"checked":[],"scannedAt":"x"}', '{"checked":[],"rescanAt":"x"}', '{"checked":[],"findings":[{"verdict":"bad","package":"a"}]}', 'null'])('깨진 캐시 %s는 없는 것으로 읽는다', async (text) => {
 		const path = await cachePath(project, {}, home);
 		await mkdir(join(path, '..'), { recursive: true });
 		await writeFile(path, text);
@@ -64,6 +64,20 @@ describe('로컬 캐시 (T154)', () => {
 		await writeFile(path, '{"checked":["a@1.0.0"],"reported":["x"],"pending":[]}');
 
 		expect(await loadCache(path)).toEqual({ checked: new Set(['a@1.0.0']), findings: [], shown: new Set(), scannedAt: 0 });
+	});
+
+	it('rescanAt을 쓰고 읽는다. 없는 이전 형식도 findings·shown을 유지한다 (T4, T5)', async () => {
+		const path = await cachePath(project, {}, home);
+		const full = { ...cache(), runtime: { node: '24.1.0', project: null }, rescanAt: 5678 };
+		await saveCache(path, full);
+		expect(await loadCache(path)).toEqual(full);
+
+		await saveCache(path, cache());
+		expect(await readFile(path, 'utf8')).not.toContain('rescanAt');
+		const loaded = await loadCache(path);
+		expect(loaded).toEqual(cache());
+		await saveCache(path, loaded!);
+		expect(await loadCache(path)).toEqual(cache());
 	});
 
 	it('known_exploited가 없는 이전 형식 findings는 false로 읽고, 다시 쓰면 파일에 false가 들어간다 (T22)', async () => {

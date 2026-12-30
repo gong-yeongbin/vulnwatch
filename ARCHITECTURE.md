@@ -20,15 +20,16 @@ Claude Code ──훅(stdin JSON)──▶ vulnwatch CLI ──HTTPS──▶ �
 
 ## 검사 흐름
 
-1. 훅이 CLI를 부른다. SessionStart·FileChanged는 검사하고, UserPromptSubmit은 캐시를 읽어 경고를 낸다.
+1. 훅이 CLI를 부른다. SessionStart·FileChanged는 검사하고, UserPromptSubmit은 캐시를 읽어 경고를 낸다(마지막 전체 검사 뒤 데이터가 갱신됐으면 먼저 다시 검사한다).
 2. CLI가 lock(`package-lock.json`·`pnpm-lock.yaml`)에서 `이름@버전`을 뽑아 `POST /api/check`로 보낸다(200개씩). 첫 요청에는 `runtime`으로 CLI를 실행하는 Node.js 버전과 프로젝트가 지정한 Node.js 버전·출처(`.nvmrc` → `.node-version` → `volta.node` → `engines.node` 중 처음 있는 것)를 함께 보낸다.
 3. 서버는 OSV·CISA KEV·Node.js 보안 데이터(DB)만 보고 판정한다. 판정은 **악성**(MAL-), **취약**(GHSA 등), **런타임 취약**(`runtime-vulnerable`, Node.js 코어 취약점, 정확한 버전만), **런타임 EOL**(`runtime-eol`, 메이저 지원 종료) 넷이다. 런타임 결과에는 버전의 출처 `source`(`runtime`·`.nvmrc`·`.node-version`·`volta`·`engines`)가 붙는다. `known_exploited`는 취약점 id나 별칭(CVE)이 CISA KEV에 있으면 true(악성·EOL은 항상 false). 순서는 악성 → known_exploited 취약(런타임 포함) → 나머지 취약(런타임 포함) → EOL, 각각 심각도 순.
 4. CLI가 결과를 프로젝트별 캐시(`findings`)에 쓰고, 훅 출력(Claude용 `additionalContext`, 사용자용 `systemMessage`)으로 낸다.
 5. `via`(간접 의존이 어느 직접 의존을 거쳐 들어왔는지)는 CLI가 lock 그래프에서 계산한다. 서버는 모른다.
 
-검사 시점은 다섯 곳이다. 세션 시작 때 전체(Node.js 포함), lock이 바뀔 때 바뀐 항목만, `.nvmrc`·`.node-version`(또는 `package.json`의 Node.js 버전)이 바뀔 때 Node.js만, `/vulnwatch:scan`을 입력했을 때 전체, `/vulnwatch:fix`가 고치기 전과 고친 뒤에 전체(Claude가 CLI `scan`을 부르며 캐시를 쓰지 않는다).
-세션 시작·`/vulnwatch:scan`은 캐시에 남긴 Node.js 버전·프로젝트 값이 지금과 다르면 최근에 검사했어도 다시 검사한다.
-경고는 검사 시점이 아니라 프롬프트마다 캐시에서 낸다. 그래서 서버 호출 없이 지속적으로 보인다.
+검사 시점은 여섯 곳이다. 세션 시작 때 전체(Node.js 포함), 마지막 전체 검사 뒤 06:00 KST가 지난 첫 프롬프트에서 전체(자동 재검사), lock이 바뀔 때 바뀐 항목만, `.nvmrc`·`.node-version`(또는 `package.json`의 Node.js 버전)이 바뀔 때 Node.js만, `/vulnwatch:scan`을 입력했을 때 전체, `/vulnwatch:fix`가 고치기 전과 고친 뒤에 전체(Claude가 CLI `scan`을 부르며 캐시를 쓰지 않는다).
+세션 시작·`/vulnwatch:scan`은 캐시에 남긴 Node.js 버전·프로젝트 값이 지금과 다르면 최근에 검사했어도 다시 검사한다. 마지막 전체 검사 뒤 06:00 KST가 지났을 때도 같다.
+06:00 KST는 서버의 매일 04:00 수집에 2시간 여유를 둔 값이고 CLI에 고정돼 있다. 수집 시각을 바꾸면 CLI(`session-start.ts`)도 고친다. 자동 재검사는 10분에 한 번만 시도하고 장애는 알리지 않는다.
+경고는 검사 시점이 아니라 프롬프트마다 캐시에서 낸다. 그래서 매번 서버를 부르지 않아도 지속적으로 보인다.
 
 ## 로그인 흐름
 

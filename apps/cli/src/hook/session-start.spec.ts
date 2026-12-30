@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryStore } from '../../test/memory-store';
-import { DEVICE_CODE, HARNESS_NODE, HOOK_LOGIN, lockText, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
+import { DEVICE_CODE, HARNESS_NODE, HOOK_LOGIN, lockText, loggedIn, NOW, readCacheFile, runHookCommand, SERVER } from '../../test/hook-harness';
 import { cachePath, loadCache, saveCache } from '../cache';
 import { MAX_LOCK_BYTES } from '../io/safe-read';
 import { findingsMessage } from './output';
@@ -31,8 +31,8 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ error: 'invalid_grant' }, { status: 400 })),
 		http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.json(DEVICE_CODE)),
 	);
-	const start = (store?: MemoryStore, env?: Record<string, string>) =>
-		runHookCommand('session-start', { hook_event_name: 'SessionStart', source: 'startup', cwd: project }, { home: join(root, 'home'), cache, store, env });
+	const start = (store?: MemoryStore, env?: Record<string, string>, now?: number) =>
+		runHookCommand('session-start', { hook_event_name: 'SessionStart', source: 'startup', cwd: project }, { home: join(root, 'home'), cache, store, env, now });
 	const writeLock = (packages: Record<string, string>) => writeFile(join(project, 'package-lock.json'), lockText(packages));
 
 	beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -121,20 +121,28 @@ describe('SessionStart 훅 (T100, T156)', () => {
 		expect((await start()).out).toEqual([]);
 		expect(sent).toEqual([]);
 		expect(await shown()).toEqual([LINE_1]);
-		await age(SCAN_INTERVAL_MS - 1);
-		await start();
+		// 간격 경계는 15:00 KST에서 본다(06:00 KST 기준과 겹치지 않게) (T9)
+		const afternoon = NOW + SCAN_INTERVAL_MS;
+		const store = () => {
+			const memory = loggedIn();
+			memory.entries.get(SERVER)!.expires_at = afternoon + 3600_000;
+			return memory;
+		};
+		await setScannedAt(afternoon - SCAN_INTERVAL_MS + 1);
+		await start(store(), undefined, afternoon);
 		expect(sent).toEqual([]);
 
 		// 간격이 지남, 시각이 미래(시계가 되돌려짐): 다시 검사
 		for (const ms of [SCAN_INTERVAL_MS, -1000]) {
-			await age(ms);
+			await setScannedAt(afternoon - ms);
 			sent.length = 0;
-			await start();
+			await start(store(), undefined, afternoon);
 			expect(sent.flat()).toHaveLength(2);
 		}
 
 		// lock에 새 항목: 최근이어도 전체를 다시 검사한다
 		sent.length = 0;
+		await setScannedAt(NOW);
 		await writeLock({ lodash: '4.17.20', a: '1.0.0', b: '2.0.0' });
 		await start();
 		expect(sent.flat()).toHaveLength(3);
@@ -368,14 +376,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 	describe('/vulnwatch:fix (Claude가 스킬로 처리한다. 훅은 멈추지 않는다)', () => {
 		const fix = (prompt: string, store?: MemoryStore) => runHookCommand('user-prompt-submit', { cwd: project, prompt, session_id: 's1' }, { home: join(root, 'home'), cache, store });
 
-		it.each(['/vulnwatch:fix', '/vulnwatch:fix lodash'])('%s: 로그인한 상태면 일반 프롬프트처럼 지나간다(캐시가 있으면 경고만, 서버 호출 없음)', async (prompt) => {
-			const empty = await fix(prompt);
-			expect(empty.code).toBe(0);
-			expect(empty.json).toEqual([]);
-			expect(sent).toEqual([]);
-
-			await start();
-			sent.length = 0;
+		it.each(['/vulnwatch:fix', '/vulnwatch:fix lodash'])('%s: 로그인한 상태면 일반 프롬프트처럼 지나간다(검사 기록이 없으면 자동 재검사, 경고만) (T38)', async (prompt) => {
 			const { code, json } = await fix(prompt);
 			expect(code).toBe(0);
 			expect(json).toEqual([
@@ -384,7 +385,7 @@ describe('SessionStart 훅 (T100, T156)', () => {
 					hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: LINE_1 },
 				},
 			]);
-			expect(sent).toEqual([]);
+			expect(sent).toHaveLength(1);
 		});
 
 		it('로그인 전이면 세션의 첫 입력만 막고 링크를 보인다. 그다음은 지나간다', async () => {

@@ -42,6 +42,7 @@ Claude Code 안에서 입력한다.
 할 일은 없다. 평소처럼 Claude Code를 쓰면 된다.
 
 - 세션을 열 때 프로젝트의 lock 파일 전체와, Claude Code를 실행하는 Node.js 버전·프로젝트가 지정한 Node.js 버전을 함께 검사한다.
+- 취약점 데이터는 매일 갱신된다. 오전 6시(한국 시간)가 지난 뒤 첫 프롬프트에서 전체를 다시 검사한다. 세션을 계속 열어 두어도 같다.
 - `package.json`이나 lock 파일이 바뀌면 새로 들어온 패키지를 검사한다. Claude가 설치했든, `!` 명령이나 다른 터미널에서 직접 설치했든 같다.
 - `.nvmrc`·`.node-version`이 바뀌거나 `package.json`의 Node.js 버전(`volta.node`·`engines.node`)이 바뀌면 Node.js만 다시 검사한다.
 - 문제가 있으면 프롬프트를 입력할 때 경고가 나온다.

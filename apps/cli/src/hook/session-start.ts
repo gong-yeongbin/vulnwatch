@@ -57,6 +57,18 @@ export const warnOnce = (env: HookContext['env'], finding: Finding): boolean => 
 export const SCAN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 // /vulnwatch:scan을 연달아 입력해도 이 시간 안이면 캐시 결과를 다시 보인다(서버에 묻지 않는다)
 export const SCAN_COOLDOWN_MS = 5 * 60 * 1000;
+// 프롬프트의 자동 재검사는 이 시간에 한 번만 시도한다(서버 장애 때 프롬프트마다 기다리지 않게)
+export const RESCAN_RETRY_MS = 10 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// 06:00 KST = 전날 21:00 UTC. 서버가 매일 04:00 KST에 취약점 데이터를 갱신한다(수집에 2시간 여유를 둔다)
+const REFRESHED_UTC_MS = 21 * 60 * 60 * 1000;
+
+// 마지막 전체 검사가 가장 최근의 06:00 KST보다 이른가(그 뒤 데이터가 갱신됐다). 시각이 미래면(시계가 되돌려짐) 믿지 않고 true
+export const isOutdated = (scannedAt: number, now: number): boolean => {
+	const refreshedAt = Math.floor((now - REFRESHED_UTC_MS) / DAY_MS) * DAY_MS + REFRESHED_UTC_MS;
+	return scannedAt < refreshedAt || scannedAt > now;
+};
 
 // 함께 검사할 Node.js: 훅을 실행하는 버전과 dir(프로젝트 루트)이 지정한 버전. request는 서버로 보낼 값, record는 캐시에 남길 값
 export async function runtimeOf(dir: string, ctx: HookContext): Promise<{ request: RuntimeRequest; record: RuntimeRecord }> {
@@ -67,15 +79,14 @@ export async function runtimeOf(dir: string, ctx: HookContext): Promise<{ reques
 const sameRecord = (a: RuntimeRecord | undefined, b: RuntimeRecord): boolean =>
 	a !== undefined && a.node === b.node && a.project?.version === b.project?.version && a.project?.source === b.project?.source;
 
-// 마지막 전체 검사가 withinMs 안이고(시각이 미래면 아님) lock의 모든 항목을 이미 검사했고, 그때의 Node.js 기록이 지금과 같은가
+// 마지막 전체 검사가 withinMs 안이고 그 뒤 데이터 갱신(06:00 KST)이 없었고(시각이 미래면 아님) lock의 모든 항목을 이미 검사했고, 그때의 Node.js 기록이 지금과 같은가
 // (Node.js 버전·프로젝트 지정 버전이 바뀌었거나 기록이 없는 이전 형식 캐시면 다시 검사한다)
 const scannedRecently = (cache: Cache, lockPackages: PackageRef[], record: RuntimeRecord, now: number, withinMs: number): boolean => {
-	const age = now - cache.scannedAt;
-	return age >= 0 && age < withinMs && sameRecord(cache.runtime, record) && lockPackages.every((p) => cache.checked.has(refKey(p)));
+	return !isOutdated(cache.scannedAt, now) && now - cache.scannedAt < withinMs && sameRecord(cache.runtime, record) && lockPackages.every((p) => cache.checked.has(refKey(p)));
 };
 
 // SessionStart: cwd의 lock 전체와 Node.js(실행 중인 버전·cwd가 지정한 버전)를 검사해 findings를 새로 쓴다
-// (최근에 검사했고 lock·Node.js가 그대로면 건너뛴다. lock이 없으면 Node.js도 보지 않는다). 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
+// (최근에 검사했고 그 뒤 06:00 KST가 지나지 않았고 lock·Node.js가 그대로면 건너뛴다. lock이 없으면 Node.js도 보지 않는다). 결과는 내지 않는다(프롬프트마다 UserPromptSubmit이 보인다).
 // 건너뜀·로그인 안내만 낸다(연동 직후 UserPromptSubmit이 대신 부를 때도 같다)
 export async function sessionStart(dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
@@ -101,7 +112,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 }
 
 // UserPromptSubmit. /vulnwatch:login·/vulnwatch:status·/vulnwatch:scan은 여기서 처리하고 멈춘다(continue: false, 모델 차례 없음).
-// 그 밖의 프롬프트: 캐시의 findings(지금 설치된 문제 패키지)를 매번 보인다(서버 호출 없음).
+// 그 밖의 프롬프트: 캐시의 findings(지금 설치된 문제 패키지)를 매번 보인다. 마지막 전체 검사 뒤 06:00 KST가 지났으면 먼저 다시 검사한다(rescan).
 // 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 미뤄 둔 세션 시작 검사를 하고 결과(없으면 연결 안내)를 내고,
 // 로그인 전이면 세션마다 처음 한 번 프롬프트를 막고 링크를 보인다(그 뒤로는 새 요청을 만들었을 때만 systemMessage, 이미 안내한 요청이면 조용히).
 // 서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다(주소가 잘못됐을 때 원인을 알 수 있게)
@@ -121,6 +132,7 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 		return;
 	}
 	if (token.kind !== 'ok' || !ctx.server.auth.linked) {
+		if (token.kind === 'ok' && (await rescan(dir, ctx))) return;
 		await showFindings(dir, ctx);
 		return;
 	}
@@ -128,6 +140,27 @@ export async function userPromptSubmit(dir: string, prompt: string, sessionId: s
 	let wrote = false;
 	await sessionStart(dir, { ...ctx, out: (line) => ((wrote = true), ctx.out(line)) });
 	if (!wrote && !(await showFindings(dir, ctx))) ctx.out(linkedOutput());
+}
+
+// 마지막 전체 검사 뒤 취약점 데이터가 갱신됐으면(06:00 KST) 세션 시작 검사를 다시 한다(세션을 계속 열어 두어도 새 취약점을 알린다).
+// 사용자가 시킨 검사가 아니라 장애·시간 초과는 알리지 않는다. 로그인 안내를 냈으면 true(훅 출력은 JSON 한 번이다)
+async function rescan(dir: string, ctx: HookContext): Promise<boolean> {
+	const path = await cachePath(dir, ctx.env, ctx.home);
+	const cache = (await loadCache(path)) ?? emptyCache();
+	const now = ctx.now();
+	if (!isOutdated(cache.scannedAt, now)) return false;
+	if (cache.rescanAt !== undefined && cache.rescanAt <= now && now - cache.rescanAt < RESCAN_RETRY_MS) return false;
+	if ((await readLockFile(dir)).status !== 'ok') return false;
+	// 보내기 전에 남긴다(훅이 중간에 끊겨도 제한이 걸리게)
+	await saveCache(path, { ...cache, rescanAt: now });
+	let wrote = false;
+	const out = (line: string) => {
+		if (line === skippedOutput()) return;
+		wrote = true;
+		ctx.out(line);
+	};
+	await sessionStart(dir, { ...ctx, out });
+	return wrote;
 }
 
 type Server = NonNullable<HookContext['server']>;
@@ -157,7 +190,7 @@ function pluginCommand(prompt: string): PluginCommand | null {
 }
 
 // /vulnwatch:scan: cwd의 lock 전체와 Node.js를 검사해 캐시 findings를 새로 쓰고(SessionStart와 같다), 결과 전부를 stopReason으로 낸다(once 설정과 상관없이).
-// 5분 안에 검사했고 lock·Node.js가 그대로면 서버에 묻지 않고 캐시 결과를 낸다. 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
+// 5분 안에 검사했고 그 뒤 06:00 KST가 지나지 않았고 lock·Node.js가 그대로면 서버에 묻지 않고 캐시 결과를 낸다. 로그인 전이면 링크, 서버 장애면 건너뜀을 같은 방식으로 낸다
 async function scanCommand(server: Server, dir: string, ctx: HookContext): Promise<void> {
 	const lock = await readLockFile(dir);
 	if (lock.status === 'missing') return ctx.out(commandOutput(['vulnwatch: no lock file in this folder']));

@@ -42,6 +42,7 @@ After installation, your first prompt is blocked and the following notice appear
 There is nothing to do. Just use Claude Code as usual.
 
 - When a session opens, it scans every package in the project's lock file, together with the Node.js version running Claude Code and the Node.js version the project specifies.
+- Vulnerability data is updated every day. On your first prompt after 06:00 KST (21:00 UTC), it scans everything again, even if the session stayed open.
 - When `package.json` or a lock file changes, it scans the newly added packages. This works the same whether Claude installed them, or you installed them yourself with a `!` command or in another terminal.
 - When `.nvmrc` or `.node-version` changes, or the Node.js version in `package.json` (`volta.node`, `engines.node`) changes, it scans only Node.js again.
 - If there is a problem, a warning appears when you enter a prompt.

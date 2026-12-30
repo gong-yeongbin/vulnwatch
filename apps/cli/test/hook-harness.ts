@@ -30,7 +30,7 @@ export function loggedIn(): MemoryStore {
 
 // run(['hook', event])를 stdin JSON(문자열이면 그대로)으로 실행하고 stdout 줄을 JSON으로 돌려준다
 // opened: 브라우저로 연 링크. canOpen이 false면 열 수 없는 환경으로 본다
-export async function runHookCommand(event: string, input: Record<string, unknown> | string, opts: { home: string; cache: string; store?: TokenStore; env?: Record<string, string>; canOpen?: boolean; nodeVersion?: string }) {
+export async function runHookCommand(event: string, input: Record<string, unknown> | string, opts: { home: string; cache: string; store?: TokenStore; env?: Record<string, string>; canOpen?: boolean; nodeVersion?: string; now?: number }) {
 	const out: string[] = [];
 	const opened: string[] = [];
 	const err: string[] = [];
@@ -41,7 +41,7 @@ export async function runHookCommand(event: string, input: Record<string, unknow
 		cwd: '/nonexistent-cwd',
 		store: opts.store ?? loggedIn(),
 		sleep: () => Promise.resolve(),
-		now: () => NOW,
+		now: () => opts.now ?? NOW,
 		stdin: () => Promise.resolve(typeof input === 'string' ? input : JSON.stringify(input)),
 		home: opts.home,
 		nodeVersion: opts.nodeVersion ?? HARNESS_NODE,
@@ -61,7 +61,7 @@ export type HookJson = {
 };
 
 // 캐시 파일 형식. runtime은 마지막으로 함께 검사한 Node.js 버전·프로젝트 기록(없으면 기록 없음)
-export type CacheFile = { checked: string[]; findings: unknown[]; scannedAt: number; runtime?: { node: string; project: { version: string; source: string } | null } };
+export type CacheFile = { checked: string[]; findings: unknown[]; scannedAt: number; rescanAt?: number; runtime?: { node: string; project: { version: string; source: string } | null } };
 
 // 캐시 폴더의 파일 하나를 읽는다(없으면 null)
 export async function readCacheFile(cache: string): Promise<CacheFile | null> {

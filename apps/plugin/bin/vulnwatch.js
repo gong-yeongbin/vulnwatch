@@ -8301,10 +8301,11 @@ async function loadCache(path) {
   const text = await readLimited(path, MAX_CACHE_BYTES);
   const parsed = text === null ? void 0 : safeJsonParse(text);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
-  const { checked, findings = [], shown = [], scannedAt = 0, runtime } = parsed;
+  const { checked, findings = [], shown = [], scannedAt = 0, runtime, rescanAt } = parsed;
   const parsedFindings = toFindings({ results: findings });
   if (!isStringArray(checked) || !isStringArray(shown) || parsedFindings === null || typeof scannedAt !== "number") return null;
-  const cache = { checked: new Set(checked), findings: parsedFindings, shown: new Set(shown), scannedAt };
+  if (rescanAt !== void 0 && typeof rescanAt !== "number") return null;
+  const cache = { checked: new Set(checked), findings: parsedFindings, shown: new Set(shown), scannedAt, ...rescanAt !== void 0 && { rescanAt } };
   if (runtime === void 0) return cache;
   if (!isRuntimeRecord(runtime)) return null;
   return { ...cache, runtime: { node: runtime.node, project: runtime.project && { version: runtime.project.version, source: runtime.project.source } } };
@@ -8314,7 +8315,7 @@ async function saveCache(path, cache) {
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     await mkdir4(dir, { recursive: true, mode: 448 });
-    const body = { checked: [...cache.checked], findings: cache.findings, shown: [...cache.shown], scannedAt: cache.scannedAt, runtime: cache.runtime };
+    const body = { checked: [...cache.checked], findings: cache.findings, shown: [...cache.shown], scannedAt: cache.scannedAt, runtime: cache.runtime, rescanAt: cache.rescanAt };
     await writeFile3(tmp, `${JSON.stringify(body)}
 `, { mode: 384 });
     await chmod3(tmp, 384);
@@ -8408,14 +8409,20 @@ var warnOnce = (env, finding) => {
 };
 var SCAN_INTERVAL_MS = 6 * 60 * 60 * 1e3;
 var SCAN_COOLDOWN_MS = 5 * 60 * 1e3;
+var RESCAN_RETRY_MS = 10 * 60 * 1e3;
+var DAY_MS = 24 * 60 * 60 * 1e3;
+var REFRESHED_UTC_MS = 21 * 60 * 60 * 1e3;
+var isOutdated = (scannedAt, now) => {
+  const refreshedAt = Math.floor((now - REFRESHED_UTC_MS) / DAY_MS) * DAY_MS + REFRESHED_UTC_MS;
+  return scannedAt < refreshedAt || scannedAt > now;
+};
 async function runtimeOf(dir, ctx) {
   const project = await readProjectNode(dir);
   return { request: project ? { node: ctx.nodeVersion, project } : { node: ctx.nodeVersion }, record: { node: ctx.nodeVersion, project } };
 }
 var sameRecord = (a, b) => a !== void 0 && a.node === b.node && a.project?.version === b.project?.version && a.project?.source === b.project?.source;
 var scannedRecently = (cache, lockPackages, record, now, withinMs) => {
-  const age = now - cache.scannedAt;
-  return age >= 0 && age < withinMs && sameRecord(cache.runtime, record) && lockPackages.every((p) => cache.checked.has(refKey(p)));
+  return !isOutdated(cache.scannedAt, now) && now - cache.scannedAt < withinMs && sameRecord(cache.runtime, record) && lockPackages.every((p) => cache.checked.has(refKey(p)));
 };
 async function sessionStart(dir, ctx) {
   const lock = await readLockFile(dir);
@@ -8453,12 +8460,30 @@ async function userPromptSubmit(dir, prompt, sessionId, ctx) {
     return;
   }
   if (token.kind !== "ok" || !ctx.server.auth.linked) {
+    if (token.kind === "ok" && await rescan(dir, ctx)) return;
     await showFindings(dir, ctx);
     return;
   }
   let wrote = false;
   await sessionStart(dir, { ...ctx, out: (line) => (wrote = true, ctx.out(line)) });
   if (!wrote && !await showFindings(dir, ctx)) ctx.out(linkedOutput());
+}
+async function rescan(dir, ctx) {
+  const path = await cachePath(dir, ctx.env, ctx.home);
+  const cache = await loadCache(path) ?? emptyCache();
+  const now = ctx.now();
+  if (!isOutdated(cache.scannedAt, now)) return false;
+  if (cache.rescanAt !== void 0 && cache.rescanAt <= now && now - cache.rescanAt < RESCAN_RETRY_MS) return false;
+  if ((await readLockFile(dir)).status !== "ok") return false;
+  await saveCache(path, { ...cache, rescanAt: now });
+  let wrote = false;
+  const out = (line) => {
+    if (line === skippedOutput()) return;
+    wrote = true;
+    ctx.out(line);
+  };
+  await sessionStart(dir, { ...ctx, out });
+  return wrote;
 }
 async function showFindings(dir, ctx) {
   const path = await cachePath(dir, ctx.env, ctx.home);

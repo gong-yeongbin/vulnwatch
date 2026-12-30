@@ -12,8 +12,9 @@ import { PROJECT_SOURCES, type ProjectNode } from './project-node';
 // scannedAt: 마지막으로 lock 전체를 검사한 시각(ms). SessionStart가 최근이면 다시 묻지 않는 데 쓴다(없으면 0)
 // runtime: 마지막으로 서버에 함께 검사를 맡긴 Node.js 버전(node)과 프로젝트 지정 버전·출처(project, 없었으면 null).
 //   undefined면 기록 없음(이전 형식). 지금 값과 다르면 다시 검사한다
+// rescanAt: 프롬프트의 자동 재검사를 마지막으로 시도한 시각(ms, 성공·실패 모두). 장애 때 프롬프트마다 기다리지 않게 하는 데 쓴다(없으면 시도한 적 없음)
 export type RuntimeRecord = { node: string; project: ProjectNode | null };
-export type Cache = { checked: Set<string>; findings: Finding[]; shown: Set<string>; scannedAt: number; runtime?: RuntimeRecord };
+export type Cache = { checked: Set<string>; findings: Finding[]; shown: Set<string>; scannedAt: number; runtime?: RuntimeRecord; rescanAt?: number };
 
 // 캐시 파일 크기 상한. 넘으면 없는 것으로 본다
 const MAX_CACHE_BYTES = 10 * 1024 * 1024;
@@ -26,15 +27,16 @@ export async function cachePath(projectDir: string, env: Record<string, string |
 	return join(base, 'vulnwatch', `${await projectId(projectDir)}.json`);
 }
 
-// 없거나 깨졌으면 null(첫 실행처럼 동작한다). findings·shown·scannedAt이 없으면(이전 형식) 빈 목록·0, runtime이 없으면 기록 없음
+// 없거나 깨졌으면 null(첫 실행처럼 동작한다). findings·shown·scannedAt이 없으면(이전 형식) 빈 목록·0, runtime·rescanAt이 없으면 기록 없음
 export async function loadCache(path: string): Promise<Cache | null> {
 	const text = await readLimited(path, MAX_CACHE_BYTES);
 	const parsed = text === null ? undefined : safeJsonParse(text);
 	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-	const { checked, findings = [], shown = [], scannedAt = 0, runtime } = parsed as { checked?: unknown; findings?: unknown; shown?: unknown; scannedAt?: unknown; runtime?: unknown };
+	const { checked, findings = [], shown = [], scannedAt = 0, runtime, rescanAt } = parsed as { checked?: unknown; findings?: unknown; shown?: unknown; scannedAt?: unknown; runtime?: unknown; rescanAt?: unknown };
 	const parsedFindings = toFindings({ results: findings });
 	if (!isStringArray(checked) || !isStringArray(shown) || parsedFindings === null || typeof scannedAt !== 'number') return null;
-	const cache: Cache = { checked: new Set(checked), findings: parsedFindings, shown: new Set(shown), scannedAt };
+	if (rescanAt !== undefined && typeof rescanAt !== 'number') return null;
+	const cache: Cache = { checked: new Set(checked), findings: parsedFindings, shown: new Set(shown), scannedAt, ...(rescanAt !== undefined && { rescanAt }) };
 	if (runtime === undefined) return cache;
 	if (!isRuntimeRecord(runtime)) return null;
 	return { ...cache, runtime: { node: runtime.node, project: runtime.project && { version: runtime.project.version, source: runtime.project.source } } };
@@ -46,7 +48,7 @@ export async function saveCache(path: string, cache: Cache): Promise<void> {
 	const tmp = `${path}.${process.pid}.tmp`;
 	try {
 		await mkdir(dir, { recursive: true, mode: 0o700 });
-		const body = { checked: [...cache.checked], findings: cache.findings, shown: [...cache.shown], scannedAt: cache.scannedAt, runtime: cache.runtime };
+		const body = { checked: [...cache.checked], findings: cache.findings, shown: [...cache.shown], scannedAt: cache.scannedAt, runtime: cache.runtime, rescanAt: cache.rescanAt };
 		await writeFile(tmp, `${JSON.stringify(body)}\n`, { mode: 0o600 });
 		await chmod(tmp, 0o600);
 		await rename(tmp, path);
