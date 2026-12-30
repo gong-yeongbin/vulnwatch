@@ -2,6 +2,7 @@ import { checkPackages, type Finding, REQUEST_TIMEOUT_MS, type RuntimeRequest } 
 import type { Auth } from '../cli/scan';
 import type { PackageRef } from '../name';
 import type { Link } from '../auth/link';
+import type { Session } from '../auth/session';
 import type { TokenStore } from '../auth/token-store';
 import { loginOutput, skippedOutput } from './output';
 
@@ -47,7 +48,7 @@ export async function checkWithin(packages: PackageRef[], serverUrl: string, aut
 // 훅 처리기가 쓰는 맥락. server가 null이면 서버 주소가 잘못됐다(건너뜀). deadline은 훅 시작 + 8초.
 // link는 훅 로그인 요청(토큰이 없을 때 만들어 링크를 안내한다), store는 /vulnwatch:status가 읽는다
 export type HookContext = {
-	server: { url: string; auth: Auth; link: Link; store: TokenStore } | null;
+	server: { url: string; auth: Session; link: Link; store: TokenStore } | null;
 	deadline: number;
 	env: Record<string, string | undefined>;
 	home: string;

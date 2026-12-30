@@ -87,8 +87,8 @@ function hookContext(io: Io, deadline: number): HookContext {
 	let server: HookContext['server'] = null;
 	try {
 		const url = resolveServerUrl(io.env);
-		const link = new Link(url, io.home, io.now);
-		server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }, link), link, store: io.store };
+		const link = new Link(url, io.home, io.now, deadline);
+		server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }, link, deadline), link, store: io.store };
 	} catch (error) {
 		io.err((error as Error).message);
 	}

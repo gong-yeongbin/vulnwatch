@@ -1,9 +1,9 @@
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Credentials, fromTokenResponse } from './credentials';
-import { CLIENT_ID, DEVICE_CODE_GRANT, postForm } from './oauth';
+import { CLIENT_ID, DEVICE_CODE_GRANT, postFormUntil } from './oauth';
 
-// 훅 로그인: 훅이 토큰 없이 불리면 Device Flow 요청을 만들어 로그인 링크(코드가 들어 있는 주소)를 안내하고 기다리지 않는다.
+// 훅 로그인: 훅이 쓸 수 있는 토큰 없이(없음·만료·폐기) 불리면 Device Flow 요청을 만들어 로그인 링크(코드가 들어 있는 주소)를 안내하고 기다리지 않는다.
 // 사용자가 브라우저에서 승인하면 다음 훅이 기기 코드로 토큰을 한 번 받아 본다(폴링 대신 훅마다 한 번).
 // 기다리는 요청은 서버 주소별로 ~/.config/vulnwatch/pending.json(폴더 700, 파일 600)에 기기 코드·사용자 코드·주소·만료 시각(epoch ms)만 둔다
 export type Pending = { device_code: string; user_code: string; url: string; expires_at: number };
@@ -26,6 +26,8 @@ export class Link {
 		private readonly serverUrl: string,
 		home: string,
 		private readonly now: () => number,
+		// 서버 응답을 기다릴 끝 시각(epoch ms). 훅만 넘긴다
+		private readonly deadline = Infinity,
 	) {
 		this.dir = join(home, '.config', 'vulnwatch');
 		this.path = join(this.dir, 'pending.json');
@@ -35,7 +37,7 @@ export class Link {
 	async start(): Promise<Started | null> {
 		const pending = await this.pending();
 		if (pending) return { user_code: pending.user_code, url: pending.url, created: false };
-		const response = await postForm(this.serverUrl, '/oauth/device/code', { client_id: CLIENT_ID });
+		const response = await postFormUntil(this.deadline, this.serverUrl, '/oauth/device/code', { client_id: CLIENT_ID });
 		const { device_code: deviceCode, user_code: userCode, verification_uri: uri, verification_uri_complete: complete, expires_in: expiresIn } = response.body;
 		if (response.status !== 200 || typeof deviceCode !== 'string' || typeof userCode !== 'string' || typeof uri !== 'string' || typeof expiresIn !== 'number') return null;
 		const url = typeof complete === 'string' ? complete : uri;
@@ -61,7 +63,7 @@ export class Link {
 			await this.write(null);
 			return { kind: 'none' };
 		}
-		const response = await postForm(this.serverUrl, '/oauth/token', { grant_type: DEVICE_CODE_GRANT, device_code: pending.device_code, client_id: CLIENT_ID });
+		const response = await postFormUntil(this.deadline, this.serverUrl, '/oauth/token', { grant_type: DEVICE_CODE_GRANT, device_code: pending.device_code, client_id: CLIENT_ID });
 		const error = response.body.error;
 		if (response.status === 0 || response.status >= 500 || error === 'authorization_pending' || error === 'slow_down') return { kind: 'waiting' };
 		await this.write(null);

@@ -113,7 +113,7 @@ export async function sessionStart(dir: string, ctx: HookContext): Promise<void>
 
 // UserPromptSubmit. /vulnwatch:login·/vulnwatch:status·/vulnwatch:scan은 여기서 처리하고 멈춘다(continue: false, 모델 차례 없음).
 // 그 밖의 프롬프트: 캐시의 findings(지금 설치된 문제 패키지)를 매번 보인다. 마지막 전체 검사 뒤 06:00 KST가 지났으면 먼저 다시 검사한다(rescan).
-// 토큰이 없으면 기다리던 요청으로 토큰을 받아 본다. 받았으면 미뤄 둔 세션 시작 검사를 하고 결과(없으면 연결 안내)를 내고,
+// 기다리던 로그인 요청이 있으면 저장된 토큰보다 먼저 승인됐는지 본다. 토큰을 받았으면 미뤄 둔 세션 시작 검사를 하고 결과(없으면 연결 안내)를 내고,
 // 로그인 전이면 세션마다 처음 한 번 프롬프트를 막고 링크를 보인다(그 뒤로는 새 요청을 만들었을 때만 systemMessage, 이미 안내한 요청이면 조용히).
 // 서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다(주소가 잘못됐을 때 원인을 알 수 있게)
 export async function userPromptSubmit(dir: string, prompt: string, sessionId: string, ctx: HookContext): Promise<void> {
@@ -234,14 +234,16 @@ function scanSummary(findings: Finding[]): string {
 	return shown.length > 0 ? findingsMessage(shown).replace(/^\n/, '') : '✅ vulnwatch: no issues found';
 }
 
-// 이미 로그인했으면 계정만 알리고, 아니면 로그인 링크를 낸다(유효한 요청이 있으면 같은 링크)
+// 저장된 토큰을 재발급해 유효하면(또는 링크가 이미 승인됐으면) 계정만 알리고, 거부됐거나 없으면 로그인 링크를 낸다(유효한 요청이 있으면 같은 링크).
+// 서버에 닿지 못해 확인하지 못했으면 연결됐다고 하지 않고 다시 시도하라고 낸다
 async function loginCommand(server: Server, ctx: HookContext): Promise<void> {
-	const loaded = await server.store.load(server.url);
-	if (loaded) {
-		ctx.out(commandOutput([`Already connected to vulnwatch: ${clean(loaded.credentials.email ?? '(no account info)')}`]));
+	const token = await server.auth.verify();
+	if (token.kind === 'ok') {
+		const loaded = await server.store.load(server.url);
+		ctx.out(commandOutput([`Already connected to vulnwatch: ${clean(loaded?.credentials.email ?? '(no account info)')}`]));
 		return;
 	}
-	const started = await server.link.start().catch(() => null);
+	const started = token.kind === 'login' ? await server.link.start().catch(() => null) : null;
 	if (started) ctx.openUrl(started.url, server.url);
 	ctx.out(commandOutput([started ? authLink(started) : 'Could not reach the server to start login. Try again later']));
 }
@@ -250,6 +252,6 @@ async function statusCommand(server: Server, ctx: HookContext): Promise<void> {
 	const lines: string[] = [];
 	await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, 'Not logged in. Run /vulnwatch:login to log in');
 	const pending = await server.link.pending();
-	if (!(await server.store.load(server.url)) && pending) lines.push(authLink({ ...pending, created: false }));
+	if (pending) lines.push(authLink({ ...pending, created: false }));
 	ctx.out(commandOutput(lines));
 }

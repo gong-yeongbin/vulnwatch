@@ -1,6 +1,6 @@
 import { type Credentials, fromTokenResponse } from './credentials';
 import type { Link } from './link';
-import { CLIENT_ID, postForm } from './oauth';
+import { CLIENT_ID, postFormUntil } from './oauth';
 import { withRefreshLock } from './refresh-lock';
 import type { TokenStore } from './token-store';
 
@@ -24,13 +24,20 @@ export class Session {
 		private readonly now: () => number = Date.now,
 		private readonly lock: RefreshLock | null = null,
 		private readonly link: Link | null = null,
+		// 재발급 응답을 기다릴 끝 시각(epoch ms). 훅만 넘긴다
+		private readonly deadline = Infinity,
 	) {}
 
 	async accessToken(): Promise<TokenResult> {
-		this.credentials = (await this.store.load(this.serverUrl))?.credentials ?? null;
-		if (!this.credentials) return this.fromLink();
-		if (this.credentials.expires_at - this.now() > REFRESH_MARGIN_MS) return { kind: 'ok', token: this.credentials.access_token };
+		const linked = await this.open();
+		if (linked) return linked;
+		if (this.credentials && this.credentials.expires_at - this.now() > REFRESH_MARGIN_MS) return { kind: 'ok', token: this.credentials.access_token };
 		return this.refresh();
+	}
+
+	// 저장된 토큰이 서버에서 아직 유효한지 만료 시각과 상관없이 재발급해 확인한다(폐기됐으면 login). 승인된 로그인 요청이 있으면 그 토큰을 받는다
+	async verify(): Promise<TokenResult> {
+		return (await this.open()) ?? this.refresh();
 	}
 
 	// 리프레시 토큰은 매번 바뀌므로 새 묶음을 바로 저장한다.
@@ -51,21 +58,23 @@ export class Session {
 		return result === 'busy' ? { kind: 'unavailable' } : result;
 	}
 
-	// 저장된 토큰이 없으면 기다리던 로그인 요청이 승인됐는지 한 번 본다
-	private async fromLink(): Promise<TokenResult> {
-		const result = this.link ? await this.link.complete() : null;
+	// 기다리던 로그인 요청이 승인됐으면 그 토큰을 저장해 돌려주고, 아니면 저장된 토큰을 읽어 두고 null.
+	// 저장된 토큰보다 먼저 본다(만료·폐기된 토큰이 남아 있어도 새 로그인이 적용되게).
+	// 저장된 토큰을 이미 읽었으면 다시 묻지 않는다(한 훅에서 여러 번 불린다. 서버는 5초 안에 다시 물으면 slow_down을 준다)
+	private async open(): Promise<TokenResult | null> {
+		const result = this.link && !this.credentials ? await this.link.complete() : null;
 		if (result?.kind === 'linked') {
 			this.credentials = result.credentials;
 			await this.store.save(this.serverUrl, result.credentials);
 			this.linked = true;
 			return { kind: 'ok', token: result.credentials.access_token };
 		}
-		// 아직 승인 전·요청 없음이면 로그인 안내(링크)를 낸다
-		return { kind: 'login' };
+		this.credentials = (await this.store.load(this.serverUrl))?.credentials ?? null;
+		return null;
 	}
 
 	private async renew(credentials: Credentials): Promise<TokenResult> {
-		const response = await postForm(this.serverUrl, '/oauth/token', { grant_type: 'refresh_token', refresh_token: credentials.refresh_token, client_id: CLIENT_ID });
+		const response = await postFormUntil(this.deadline, this.serverUrl, '/oauth/token', { grant_type: 'refresh_token', refresh_token: credentials.refresh_token, client_id: CLIENT_ID });
 		if (response.status === 0 || response.status >= 500) return { kind: 'unavailable' };
 		const next = response.status === 200 ? fromTokenResponse(response.body, this.now()) : null;
 		if (!next) return { kind: 'login' };

@@ -244,7 +244,7 @@ describe('훅: 로그인 링크 흐름', () => {
 		expect(bad.json).toEqual([]);
 	});
 
-	it('/vulnwatch:login: 로그인 전이면 프롬프트를 막고 링크를 낸다(유효하면 같은 링크). 이미 로그인했으면 계정만, 서버 장애면 다시 시도 안내', async () => {
+	it('/vulnwatch:login: 로그인 전이면 프롬프트를 막고 링크를 낸다(유효하면 같은 링크). 저장된 토큰이 유효하면 계정만, 서버 장애면 다시 시도 안내', async () => {
 		const store = new MemoryStore();
 		const block = { continue: false, stopReason: `\n${HOOK_LOGIN}` };
 		const opened = await prompt(store, '/vulnwatch:login');
@@ -253,19 +253,19 @@ describe('훅: 로그인 링크 흐름', () => {
 		expect((await prompt(store, '  /vulnwatch:login 아무거나')).json).toEqual([block]);
 		expect(issued).toBe(1);
 
-		const logged = loggedIn();
-		logged.entries.set(SERVER, { ...logged.entries.get(SERVER)!, email: 'dev@example.com' });
-		expect((await prompt(logged, '/vulnwatch:login')).json).toEqual([{ continue: false, stopReason: '\nAlready connected to vulnwatch: dev@example.com' }]);
+		await new Link(SERVER, home, () => now).clear();
+		tokenResponse = () => HttpResponse.json(TOKENS);
+		expect((await prompt(loggedIn(), '/vulnwatch:login')).json).toEqual([{ continue: false, stopReason: '\nAlready connected to vulnwatch: dev@example.com' }]);
+		tokenResponse = () => HttpResponse.json({ ...TOKENS, access_token: 'opaque' });
 		expect((await prompt(loggedIn(), '/vulnwatch:login')).json[0]!).toMatchObject({ stopReason: '\nAlready connected to vulnwatch: (no account info)' });
 
-		await new Link(SERVER, home, () => now).clear();
 		server.use(http.post(`${SERVER}/oauth/device/code`, () => HttpResponse.error()));
 		const failed = await prompt(store, '/vulnwatch:login');
 		expect(failed.json).toEqual([{ continue: false, stopReason: '\nCould not reach the server to start login. Try again later' }]);
 		expect(failed.opened).toEqual([]);
 	});
 
-	it('/vulnwatch:status: 로그인 상태를 막은 프롬프트의 이유로 낸다. 로그인 전이고 요청이 있으면 그 링크도', async () => {
+	it('/vulnwatch:status: 로그인 상태를 막은 프롬프트의 이유로 낸다. 기다리는 요청이 있으면 그 링크도', async () => {
 		const logged = (await prompt(loggedIn(), '/vulnwatch:status')).json[0]!;
 		expect(logged).toMatchObject({ continue: false });
 		expect(logged.stopReason).not.toContain('Server:');

@@ -7570,6 +7570,11 @@ async function postForm(serverUrl, path, form, timeoutMs = REQUEST_TIMEOUT_MS) {
     return { status: 0, body: { error: "network_error", error_description: error.message } };
   }
 }
+async function postFormUntil(deadline, serverUrl, path, form) {
+  const left = deadline - Date.now();
+  if (left <= 0) return { status: 0, body: { error: "network_error", error_description: "out of time" } };
+  return postForm(serverUrl, path, form, Math.min(REQUEST_TIMEOUT_MS, left));
+}
 var oauthErrorOf = ({ status: status2, body }) => typeof body.error === "string" ? body.error : `http_${status2}`;
 
 // src/auth/link.ts
@@ -7579,21 +7584,23 @@ var isPending = (value) => {
   return typeof entry.device_code === "string" && typeof entry.user_code === "string" && typeof entry.url === "string" && typeof entry.expires_at === "number";
 };
 var Link = class {
-  constructor(serverUrl, home, now) {
+  constructor(serverUrl, home, now, deadline = Infinity) {
     this.serverUrl = serverUrl;
     this.now = now;
+    this.deadline = deadline;
     this.dir = join2(home, ".config", "vulnwatch");
     this.path = join2(this.dir, "pending.json");
   }
   serverUrl;
   now;
+  deadline;
   dir;
   path;
   // 아직 유효한 요청이 있으면 그 링크를, 없으면 새로 만들어 돌려준다. 서버에 닿지 못하면 null(다음 훅에서 다시 한다)
   async start() {
     const pending = await this.pending();
     if (pending) return { user_code: pending.user_code, url: pending.url, created: false };
-    const response = await postForm(this.serverUrl, "/oauth/device/code", { client_id: CLIENT_ID });
+    const response = await postFormUntil(this.deadline, this.serverUrl, "/oauth/device/code", { client_id: CLIENT_ID });
     const { device_code: deviceCode, user_code: userCode, verification_uri: uri, verification_uri_complete: complete, expires_in: expiresIn } = response.body;
     if (response.status !== 200 || typeof deviceCode !== "string" || typeof userCode !== "string" || typeof uri !== "string" || typeof expiresIn !== "number") return null;
     const url = typeof complete === "string" ? complete : uri;
@@ -7616,7 +7623,7 @@ var Link = class {
       await this.write(null);
       return { kind: "none" };
     }
-    const response = await postForm(this.serverUrl, "/oauth/token", { grant_type: DEVICE_CODE_GRANT, device_code: pending.device_code, client_id: CLIENT_ID });
+    const response = await postFormUntil(this.deadline, this.serverUrl, "/oauth/token", { grant_type: DEVICE_CODE_GRANT, device_code: pending.device_code, client_id: CLIENT_ID });
     const error = response.body.error;
     if (response.status === 0 || response.status >= 500 || error === "authorization_pending" || error === "slow_down") return { kind: "waiting" };
     await this.write(null);
@@ -7704,26 +7711,32 @@ async function acquire(dir, path) {
 // src/auth/session.ts
 var REFRESH_MARGIN_MS = 6e4;
 var Session = class {
-  constructor(serverUrl, store, now = Date.now, lock = null, link2 = null) {
+  constructor(serverUrl, store, now = Date.now, lock = null, link2 = null, deadline = Infinity) {
     this.serverUrl = serverUrl;
     this.store = store;
     this.now = now;
     this.lock = lock;
     this.link = link2;
+    this.deadline = deadline;
   }
   serverUrl;
   store;
   now;
   lock;
   link;
+  deadline;
   credentials = null;
   // 이번 accessToken에서 훅 로그인 요청으로 토큰을 처음 받았는지(UserPromptSubmit이 연결 안내·미뤄 둔 검사를 한다)
   linked = false;
   async accessToken() {
-    this.credentials = (await this.store.load(this.serverUrl))?.credentials ?? null;
-    if (!this.credentials) return this.fromLink();
-    if (this.credentials.expires_at - this.now() > REFRESH_MARGIN_MS) return { kind: "ok", token: this.credentials.access_token };
+    const linked = await this.open();
+    if (linked) return linked;
+    if (this.credentials && this.credentials.expires_at - this.now() > REFRESH_MARGIN_MS) return { kind: "ok", token: this.credentials.access_token };
     return this.refresh();
+  }
+  // 저장된 토큰이 서버에서 아직 유효한지 만료 시각과 상관없이 재발급해 확인한다(폐기됐으면 login). 승인된 로그인 요청이 있으면 그 토큰을 받는다
+  async verify() {
+    return await this.open() ?? this.refresh();
   }
   // 리프레시 토큰은 매번 바뀌므로 새 묶음을 바로 저장한다.
   // 잠금이 있으면 재발급 구간을 감싸고, 잠금을 얻은 뒤 저장소를 다시 읽어 다른 프로세스가 이미 갱신했으면 그 토큰을 쓴다(서버에 보내지 않음).
@@ -7742,19 +7755,22 @@ var Session = class {
     });
     return result === "busy" ? { kind: "unavailable" } : result;
   }
-  // 저장된 토큰이 없으면 기다리던 로그인 요청이 승인됐는지 한 번 본다
-  async fromLink() {
-    const result = this.link ? await this.link.complete() : null;
+  // 기다리던 로그인 요청이 승인됐으면 그 토큰을 저장해 돌려주고, 아니면 저장된 토큰을 읽어 두고 null.
+  // 저장된 토큰보다 먼저 본다(만료·폐기된 토큰이 남아 있어도 새 로그인이 적용되게).
+  // 저장된 토큰을 이미 읽었으면 다시 묻지 않는다(한 훅에서 여러 번 불린다. 서버는 5초 안에 다시 물으면 slow_down을 준다)
+  async open() {
+    const result = this.link && !this.credentials ? await this.link.complete() : null;
     if (result?.kind === "linked") {
       this.credentials = result.credentials;
       await this.store.save(this.serverUrl, result.credentials);
       this.linked = true;
       return { kind: "ok", token: result.credentials.access_token };
     }
-    return { kind: "login" };
+    this.credentials = (await this.store.load(this.serverUrl))?.credentials ?? null;
+    return null;
   }
   async renew(credentials) {
-    const response = await postForm(this.serverUrl, "/oauth/token", { grant_type: "refresh_token", refresh_token: credentials.refresh_token, client_id: CLIENT_ID });
+    const response = await postFormUntil(this.deadline, this.serverUrl, "/oauth/token", { grant_type: "refresh_token", refresh_token: credentials.refresh_token, client_id: CLIENT_ID });
     if (response.status === 0 || response.status >= 500) return { kind: "unavailable" };
     const next = response.status === 200 ? fromTokenResponse(response.body, this.now()) : null;
     if (!next) return { kind: "login" };
@@ -8541,12 +8557,13 @@ function scanSummary(findings) {
   return shown.length > 0 ? findingsMessage(shown).replace(/^\n/, "") : "\u2705 vulnwatch: no issues found";
 }
 async function loginCommand(server, ctx) {
-  const loaded = await server.store.load(server.url);
-  if (loaded) {
-    ctx.out(commandOutput([`Already connected to vulnwatch: ${clean(loaded.credentials.email ?? "(no account info)")}`]));
+  const token = await server.auth.verify();
+  if (token.kind === "ok") {
+    const loaded = await server.store.load(server.url);
+    ctx.out(commandOutput([`Already connected to vulnwatch: ${clean(loaded?.credentials.email ?? "(no account info)")}`]));
     return;
   }
-  const started = await server.link.start().catch(() => null);
+  const started = token.kind === "login" ? await server.link.start().catch(() => null) : null;
   if (started) ctx.openUrl(started.url, server.url);
   ctx.out(commandOutput([started ? authLink(started) : "Could not reach the server to start login. Try again later"]));
 }
@@ -8554,7 +8571,7 @@ async function statusCommand(server, ctx) {
   const lines = [];
   await status(server.url, server.store, { out: (line) => lines.push(line), now: ctx.now }, "Not logged in. Run /vulnwatch:login to log in");
   const pending = await server.link.pending();
-  if (!await server.store.load(server.url) && pending) lines.push(authLink({ ...pending, created: false }));
+  if (pending) lines.push(authLink({ ...pending, created: false }));
   ctx.out(commandOutput(lines));
 }
 
@@ -8749,8 +8766,8 @@ function hookContext(io, deadline) {
   let server = null;
   try {
     const url = resolveServerUrl(io.env);
-    const link2 = new Link(url, io.home, io.now);
-    server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }, link2), link: link2, store: io.store };
+    const link2 = new Link(url, io.home, io.now, deadline);
+    server = { url, auth: new Session(url, io.store, io.now, { dir: lockDir(io.home), waitUntil: () => deadline }, link2, deadline), link: link2, store: io.store };
   } catch (error) {
     io.err(error.message);
   }

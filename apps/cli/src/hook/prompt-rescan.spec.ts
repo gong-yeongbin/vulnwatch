@@ -322,6 +322,7 @@ describe('프롬프트 자동 재검사', () => {
 
 	it('로그인 명령과 로그인 전 프롬프트는 검사하지 않는다 (T33)', async () => {
 		await seed();
+		server.use(http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ access_token: 'new', refresh_token: 'r2', expires_in: 3600, token_type: 'Bearer' })));
 		for (const command of ['/vulnwatch:login', '/vulnwatch:status']) expect((await hook('user-prompt-submit', command)).json[0]!.continue).toBe(false);
 		const memory = new MemoryStore();
 		server.use(http.post(`${SERVER}/oauth/token`, () => HttpResponse.json({ error: 'authorization_pending' }, { status: 400 })));

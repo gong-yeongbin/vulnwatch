@@ -18,11 +18,11 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
 - `scan`은 토큰이 만료 60초 전이면 미리 재발급하고, 401이면 재발급 뒤 한 번만 다시 보낸다. 그래도 안 되면 `login` 안내를 내고 건너뛴다(종료 코드 0).
   재발급은 `~/.config/vulnwatch/refresh.lock` 파일 잠금 안에서 한다(키체인을 써도 같은 위치, 15초보다 오래된 잠금은 지운다). 다른 프로세스가 재발급 중이면 최대 8초 기다리고, 넘으면 건너뛴다.
 - `vulnwatch hook <session-start|user-prompt-submit|file-changed>`: Claude Code 훅(`apps/plugin/hooks/hooks.json`)이 부른다. 훅 입력 JSON을 stdin으로 받는다.
-  종료 코드는 언제나 0이고(2는 훅에 따라 차단이라 쓰지 않는다. 설치·편집은 막지 않는다), 한 번에 8초 안에 끝낸다(넘으면 건너뜀). 재발급 잠금 대기도 이 8초 안에서 한다.
-  - 훅 로그인: 토큰이 없으면 훅이 Device Flow 요청을 만들어 로그인 링크(`verification_uri_complete`, 코드 포함)를 안내하고 기다리지 않는다.
+  종료 코드는 언제나 0이고(2는 훅에 따라 차단이라 쓰지 않는다. 설치·편집은 막지 않는다), 한 번에 8초 안에 끝낸다(넘으면 건너뜀). 재발급 잠금 대기와 로그인 요청(승인 확인·재발급·링크 발급)도 이 8초 안에서 하고, 남은 시간이 없으면 보내지 않는다.
+  - 훅 로그인: 쓸 수 있는 토큰이 없으면(없음, 만료·폐기돼 재발급이 거부됨) 훅이 Device Flow 요청을 만들어 로그인 링크(`verification_uri_complete`, 코드 포함)를 안내하고 기다리지 않는다.
     요청은 서버 주소별로 `~/.config/vulnwatch/pending.json`(폴더 700, 파일 600)에 기기 코드·사용자 코드·링크·만료 시각만 둔다(`src/auth/link.ts`).
-    다음 훅이 토큰이 없을 때 그 기기 코드로 토큰을 한 번 받아 본다(폴링 대신 훅마다 한 번, 승인 전·`slow_down`이면 그냥 넘어간다). `login`으로 로그인하면 요청을 버린다.
-  - UserPromptSubmit(모든 프롬프트): 캐시 `findings`(지금 설치된 문제 패키지)를 매번 낸다(없으면 출력 없음, 악성 → known_exploited 취약 → 나머지 취약 → Node.js 지원 종료 순. 캐시에서 읽으므로 이름 규칙을 다시 거른다). 지우거나 고칠 때까지 악성과 known_exploited 취약(런타임 포함)은 프롬프트마다, 그 밖의 취약(런타임 포함)은 한 번만, Node.js 지원 종료는 설정과 상관없이 한 번만 보인다(`VULNWATCH_WARN_MALICIOUS=once`·`VULNWATCH_WARN_VULNERABLE=always`로 바꾼다. known_exploited 취약은 설정과 상관없이 프롬프트마다이고 `VULNWATCH_WARN_VULNERABLE`은 그 밖의 취약에만 쓴다. 악성의 known_exploited는 보지 않는다. 보인 결과 키는 캐시 `shown`). 승인되어 토큰을 처음 받았으면 미뤄 둔 SessionStart 검사를 하고 결과를 낸다(결과가 없으면 "Connected to vulnwatch"),
+    기다리는 요청이 있으면 다음 훅이 저장된 토큰보다 먼저 그 기기 코드로 토큰을 한 번 받아 본다(폴링 대신 훅마다 한 번. 만료·폐기된 토큰이 남아 있어도 새 로그인이 적용된다). 승인 전·`slow_down`·서버 장애면 저장된 토큰으로 이어 간다. `login`으로 로그인하면 요청을 버린다.
+  - UserPromptSubmit(모든 프롬프트): 캐시 `findings`(지금 설치된 문제 패키지)를 매번 낸다(없으면 출력 없음, 악성 → known_exploited 취약 → 나머지 취약 → Node.js 지원 종료 순. 캐시에서 읽으므로 이름 규칙을 다시 거른다). 지우거나 고칠 때까지 악성과 known_exploited 취약(런타임 포함)은 프롬프트마다, 그 밖의 취약(런타임 포함)은 한 번만, Node.js 지원 종료는 설정과 상관없이 한 번만 보인다(`VULNWATCH_WARN_MALICIOUS=once`·`VULNWATCH_WARN_VULNERABLE=always`로 바꾼다. known_exploited 취약은 설정과 상관없이 프롬프트마다이고 `VULNWATCH_WARN_VULNERABLE`은 그 밖의 취약에만 쓴다. 악성의 known_exploited는 보지 않는다. 보인 결과 키는 캐시 `shown`). 승인되어 토큰을 받았으면 미뤄 둔 SessionStart 검사를 하고 결과를 낸다(결과가 없으면 "Connected to vulnwatch"),
     로그인 전이면 세션(`session_id`)마다 처음 한 번 프롬프트를 막고(`decision: block`) 링크를 안내한다(브라우저는 열지 않는다). 훅 안내는 주소 대신 "vulnwatch needs authentication..." 글자에 링크를 걸고(OSC 8 터미널 하이퍼링크), 한 줄만 낸다. 지원하지 않는 터미널은 `/vulnwatch:login`(주소 표시·브라우저 열기)을 쓴다. 그 뒤로는 요청이 없거나 만료돼 새로 만들었을 때만 `systemMessage`로 안내하고,
     이미 안내한 요청이면 조용히 넘어간다(플러그인 설치 직후에는 SessionStart가 불리지 않아 첫 프롬프트가 안내한다). `systemMessage`는 평소 화면에 잘 보이지 않아(Ctrl+O 기록 화면) 처음 안내는 막아서 보인다.
     서버에 닿지 못해 요청을 못 만들면 세션마다 한 번만 프롬프트를 막고 알린다. 세션 기록은 서버 주소별로 마지막에 알린 세션 ID만 `~/.config/vulnwatch/login.json`·`unreachable.json`에 둔다.
@@ -30,6 +30,8 @@ npm에 올릴 패키지 이름은 배포 전에 정한다(그때까지 `private`
   - 브라우저 열기(`src/io/browser.ts`): 사용자가 `/vulnwatch:login`을 입력했을 때만 연다(요청 없이 탭이 뜨지 않게). 서버와 같은 출처의 http(s) 링크만, 셸 없이(macOS `open`, Windows `rundll32 url.dll,FileProtocolHandler`, Linux `xdg-open`은 `DISPLAY`·`WAYLAND_DISPLAY`가 있을 때만) 띄우고 기다리지 않는다.
     SSH 세션(`SSH_CONNECTION`·`SSH_TTY`)에서는 열지 않는다. 열지 못하면 링크 안내만 남는다.
     입력한 줄이 `/vulnwatch:login`·`/vulnwatch:status`·`/vulnwatch:scan`(플러그인 명령, `apps/plugin/commands/`)면 여기서 처리하고 멈춰(`continue: false`) 모델 차례 없이 안내만 보인다.
+    `/vulnwatch:login`은 저장된 토큰을 만료 시각과 상관없이 한 번 재발급해 확인한다. 유효하거나 링크가 이미 승인됐으면 "Already connected"와 계정을, 거부됐거나 토큰이 없으면 로그인 링크를 내고, 서버에 닿지 못하면 다시 시도하라고 낸다.
+    `/vulnwatch:status`는 서버에 묻지 않고 계정·만료 시각·저장 위치를 내고, 기다리는 로그인 요청이 있으면 그 링크도 낸다(저장된 토큰이 있어도).
     `/vulnwatch:fix`는 여기서 처리하지 않고 일반 프롬프트처럼 지나간다. Claude가 스킬(`apps/plugin/skills/fix/SKILL.md`)의 절차대로 `vulnwatch scan`을 불러 취약한 패키지를 올린다. 스킬이 `scan`의 안내 문구와 결과 줄 형식을 글자로 구분하므로 바꾸면 스킬도 고친다.
     `/vulnwatch:scan`은 `cwd` lock 전체와 Node.js(`runtime`)를 검사해 캐시 `findings`를 새로 쓰고(SessionStart와 같다) 결과 전부를 낸다(`once` 설정과 상관없이, 없으면 "✅ vulnwatch: no issues found"). 5분 안에 검사했고 그 뒤 06:00 KST가 지나지 않았고 lock의 모든 항목을 이미 검사했고 캐시의 Node.js 기록이 지금 값과 같으면 서버에 묻지 않고 캐시 결과에 "(scanned N min ago, reusing the results)"를 붙여 낸다. 로그인 전이면 링크, lock이 없거나 서버 장애면 그 안내를 낸다.
   - SessionStart(`startup|resume`): `cwd`의 lock(`scan`과 같은 규칙으로 고른다) 전체와, 훅을 실행하는 Node.js 버전·`cwd`가 지정한 Node.js 버전(`runtime`)을 검사해 캐시 `findings`를 새로 쓰고 Node.js 기록을 남긴다. 마지막 전체 검사(`scannedAt`)가 6시간 안이고 그 뒤 06:00 KST가 지나지 않았고 lock의 모든 항목을 이미 검사했고 Node.js 기록(실행 중인 버전·프로젝트 버전과 출처)이 지금 값과 같으면 서버에 묻지 않는다(경고는 캐시에서 계속 보인다. 기록이 없는 이전 형식 캐시는 한 번 다시 검사한다). 패키지가 0개인 lock이면 Node.js만 묻는다. 결과는 내지 않는다(첫 프롬프트가 보인다). lock이 없으면 출력 없음, 읽지 못하면 건너뜀 한 줄.

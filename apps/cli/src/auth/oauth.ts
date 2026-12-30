@@ -27,5 +27,13 @@ export async function postForm(serverUrl: string, path: string, form: Record<str
 	}
 }
 
+// deadline(epoch ms, 실제 시계)까지 남은 시간만 기다린다(요청 하나의 제한보다 길게는 아니다). 이미 지났으면 보내지 않고 시간 초과와 같은 결과.
+// 훅은 제한 시간 안에 스스로 끝나야 해서 끝 시각을 넘긴다. 터미널 명령은 끝 시각이 없다
+export async function postFormUntil(deadline: number, serverUrl: string, path: string, form: Record<string, string>): Promise<FormResponse> {
+	const left = deadline - Date.now();
+	if (left <= 0) return { status: 0, body: { error: 'network_error', error_description: 'out of time' } };
+	return postForm(serverUrl, path, form, Math.min(REQUEST_TIMEOUT_MS, left));
+}
+
 // RFC 6749 오류 코드. 없으면 http_<상태>
 export const oauthErrorOf = ({ status, body }: FormResponse): string => (typeof body.error === 'string' ? body.error : `http_${status}`);
