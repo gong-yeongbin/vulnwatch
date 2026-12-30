@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.5.0...v0.6.0) (2026-12-30)
+
+
+### Features
+
+* 취약점 데이터 갱신 뒤 첫 프롬프트에서 자동 재검사 ([9d61a80](https://github.com/gong-yeongbin/vulnwatch/commit/9d61a802346df357f36f564f322003f34873f49f))
+
 ## [0.5.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.4.0...v0.5.0) (2026-12-23)
 
 
