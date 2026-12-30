@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/gong-yeongbin/vulnwatch/compare/v0.6.0...v0.6.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* 로그인 만료·폐기 뒤 새 로그인이 적용되지 않던 문제 수정 ([466ef4e](https://github.com/gong-yeongbin/vulnwatch/commit/466ef4e4e857fc26db949ac3d344bfc78328d177))
+
 ## [0.6.0](https://github.com/gong-yeongbin/vulnwatch/compare/v0.5.0...v0.6.0) (2026-12-30)
 
 
