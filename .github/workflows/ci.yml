@@ -3,11 +3,20 @@ name: ci
 
 on:
   pull_request:
+    # 릴리스 PR(release-please)이 바꾸는 파일. 이것만 바뀐 PR은 돌리지 않는다. GITHUB_TOKEN이 만든 PR의 ci는 승인 대기에 걸려 job 없이 실패로 남는다.
+    # 병합하면 main push로 ci가 돌고 deploy.yml이 그 결과를 기다린다. release-please-config.json의 extra-files를 바꾸면 여기도 맞춘다
+    paths-ignore:
+      - .release-please-manifest.json
+      - CHANGELOG.md
+      - version.txt
+      - apps/cli/package.json
+      - apps/plugin/.claude-plugin/plugin.json
   push:
     branches: [main]
 
+# PR은 새 커밋이 오면 앞 실행을 취소한다. main은 커밋마다 그룹을 나눠 끝까지 돌린다(deploy.yml이 릴리스 커밋의 ci를 기다리는데 취소되면 배포가 실패한다)
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
